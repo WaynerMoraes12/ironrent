@@ -7,16 +7,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import models
+from .services import segment
 from .api import admin, auth, bookings, equipments, health, meta, search
 from .config import settings
 from .db import engine
 
 
-def create_app(create_tables: bool = True) -> FastAPI:
+def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if create_tables:
             models.Base.metadata.create_all(engine)
+        if warm_up_models:
+            segment.warm_up()  # a primeira foto não espera o modelo carregar
         yield
 
     app = FastAPI(title="Argila API", version="0.1.0", lifespan=lifespan)

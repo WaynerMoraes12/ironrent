@@ -18,7 +18,8 @@ RUN pip install ./engine
 ENV U2NET_HOME=/srv/models
 COPY backend/ backend/
 RUN pip install "./backend[recorte]" \
- && python -c "from rembg import new_session; new_session('isnet-general-use')"
+ && python -c "from rembg import new_session; new_session('isnet-general-use')" \
+ && chmod -R a+rX /srv/models
 
 WORKDIR /srv/backend
 ENV ARGILA_DATABASE_URL=sqlite:////data/argila.db ARGILA_MEDIA_DIR=/data/media

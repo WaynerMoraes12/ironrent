@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 Segmenter = Callable[[Image.Image], Image.Image]
 
 MODEL = os.environ.get("ARGILA_RECORTE_MODELO", "isnet-general-use")
+_loading = threading.Lock()  # carregar o modelo uma vez só, mesmo com pedidos simultâneos
 
 
 @lru_cache(maxsize=1)
@@ -32,7 +33,11 @@ def _rembg_segmenter() -> Segmenter | None:
     except ImportError:
         log.info("rembg não instalado: fotos sem troca de fundo")
         return None
-    session = new_session(MODEL)
+    try:
+        session = new_session(MODEL)
+    except Exception:  # noqa: BLE001 - sem modelo, as fotos ainda saem ajustadas
+        log.exception("modelo de recorte %s não carregou: fotos sem troca de fundo", MODEL)
+        return None
     lock = threading.Lock()  # a sessão ONNX é compartilhada; uma foto por vez
 
     def segment(img: Image.Image) -> Image.Image:
@@ -44,4 +49,10 @@ def _rembg_segmenter() -> Segmenter | None:
 
 def get_segmenter() -> Segmenter | None:
     """Dependência FastAPI (substituída nos testes por um segmentador falso)."""
-    return _rembg_segmenter()
+    with _loading:
+        return _rembg_segmenter()
+
+
+def warm_up() -> None:
+    """Carrega o modelo em segundo plano ao subir a API (pode levar um minuto)."""
+    threading.Thread(target=get_segmenter, name="recorte-warm-up", daemon=True).start()
