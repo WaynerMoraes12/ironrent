@@ -1,0 +1,134 @@
+// Espelha os schemas da API (backend/app/schemas.py).
+
+export type SizeClass = 'PEQUENO' | 'MEDIO' | 'GRANDE';
+export type EquipmentStatus = 'EM_ANALISE' | 'APROVADO' | 'REPROVADO';
+export type BookingStatus =
+  | 'PRE_RESERVADA'
+  | 'PAGA'
+  | 'EM_ANDAMENTO'
+  | 'DEVOLVIDA'
+  | 'EM_DISPUTA'
+  | 'CONCLUIDA'
+  | 'CANCELADA'
+  | 'EXPIRADA';
+export type DamageStatus = 'NENHUM' | 'PENDENTE' | 'ACEITO' | 'CONTESTADO' | 'DECIDIDO';
+export type MediaKind = 'VIDEO' | 'DOCUMENTO' | 'FOTO';
+
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  is_admin: boolean;
+}
+
+export interface Media {
+  id: number;
+  kind: MediaKind;
+  original_name: string;
+  url: string;
+}
+
+export interface Window {
+  id: number;
+  start_date: string;
+  end_date: string;
+}
+
+export interface Equipment {
+  id: number;
+  owner_id: number;
+  owner_name: string;
+  name: string;
+  category: string;
+  description: string;
+  declared_value_cents: number;
+  daily_rate_cents: number;
+  units: number;
+  lat: number;
+  lon: number;
+  city: string;
+  status: EquipmentStatus;
+  rejection_reason: string | null;
+  verification_code: string | null;
+  size_class: SizeClass;
+  fee_bps: number;
+  media: Media[];
+  windows: Window[];
+}
+
+export interface SearchResult extends Equipment {
+  distance_km: number | null;
+  free_units_in_range: number | null;
+}
+
+export interface CalendarDay {
+  date: string;
+  free_units: number;
+}
+
+export interface DamageItem {
+  unit_index: number;
+  pct_bps: number;
+  description: string;
+  photo_url: string | null;
+}
+
+export interface Booking {
+  id: number;
+  equipment_id: number;
+  equipment_name: string;
+  equipment_city: string;
+  owner_id: number;
+  owner_name: string;
+  customer_id: number;
+  customer_name: string;
+  start_date: string;
+  end_date: string;
+  days: number;
+  units: number;
+  status: BookingStatus;
+  daily_rate_cents: number;
+  declared_value_cents: number;
+  size_class: SizeClass;
+  fee_bps: number;
+  subtotal_cents: number;
+  fee_cents: number;
+  payout_cents: number;
+  term_version: string;
+  term_accepted_at: string;
+  expires_at: string | null;
+  started_at: string | null;
+  returned_date: string | null;
+  extra_days: number;
+  extra_subtotal_cents: number;
+  cancelled_by: string | null;
+  damage_status: DamageStatus;
+  damage_amount_cents: number;
+  dispute_reason: string | null;
+  damage_items: DamageItem[];
+  created_at: string;
+}
+
+export interface Balance {
+  pending_cents: number;
+  available_cents: number;
+}
+
+export interface City {
+  name: string;
+  uf: string;
+  lat: number;
+  lon: number;
+}
+
+export interface Term {
+  version: string;
+  text: string;
+}
+
+export interface PickedFile {
+  uri: string;
+  name: string;
+  mimeType: string;
+  file?: File; // só na web
+}

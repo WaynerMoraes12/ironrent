@@ -1,4 +1,4 @@
-# Ambiente de DEMONSTRAÇÃO local: contas demo com senha conhecida e porta só em localhost.
+# Ambiente de DEMONSTRAÇÃO local: contas demo com senha conhecida e portas só em localhost.
 # Para produção: ARGILA_ENV=production, ARGILA_SECRET forte e ARGILA_SEED_DEMO desligado.
 services:
   api:
@@ -12,6 +12,16 @@ services:
       ARGILA_SEED_DEMO: "1"
     volumes:
       - argila-data:/data
+
+  web:
+    build:
+      context: mobile
+      args:
+        EXPO_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "127.0.0.1:8081:80"
+    depends_on:
+      - api
 
 volumes:
   argila-data:

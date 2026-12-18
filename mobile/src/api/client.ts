@@ -1,0 +1,172 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+
+import type {
+  Balance,
+  Booking,
+  CalendarDay,
+  City,
+  Equipment,
+  Media,
+  MediaKind,
+  PickedFile,
+  SearchResult,
+  Term,
+  User,
+} from './types';
+
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+const TOKEN_KEY = 'argila.token';
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+let token: string | null = null;
+
+export async function loadToken() {
+  token = await AsyncStorage.getItem(TOKEN_KEY);
+  return token;
+}
+
+export async function saveToken(value: string | null) {
+  token = value;
+  if (value) await AsyncStorage.setItem(TOKEN_KEY, value);
+  else await AsyncStorage.removeItem(TOKEN_KEY);
+}
+
+export function mediaUrl(path: string) {
+  return path.startsWith('http') ? path : `${API_URL}${path}`;
+}
+
+function messageFrom(body: unknown, status: number): string {
+  const detail = (body as { detail?: unknown })?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail.length) {
+    // Erros de validação do FastAPI
+    const first = detail[0] as { msg?: string; loc?: string[] };
+    const field = first.loc?.[first.loc.length - 1];
+    return field ? `Campo "${field}": ${first.msg}` : (first.msg ?? 'Dados inválidos.');
+  }
+  if (status >= 500) return 'O servidor teve um problema. Tente de novo em instantes.';
+  return 'Não foi possível concluir a operação.';
+}
+
+async function request<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method,
+      headers,
+      body: form ?? (body !== undefined ? JSON.stringify(body) : undefined),
+    });
+  } catch {
+    throw new ApiError(0, `Sem conexão com o servidor (${API_URL}). Verifique se a API está rodando.`);
+  }
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, messageFrom(data, res.status));
+  return data as T;
+}
+
+function appendFile(form: FormData, field: string, file: PickedFile) {
+  if (Platform.OS === 'web' && file.file) {
+    form.append(field, file.file, file.name);
+  } else {
+    // React Native aceita { uri, name, type } no FormData
+    form.append(field, { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
+  }
+}
+
+const qs = (params: Record<string, string | number | undefined | null>) => {
+  const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '');
+  return entries.length ? `?${entries.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')}` : '';
+};
+
+export interface EquipmentInput {
+  name: string;
+  category: string;
+  description: string;
+  declared_value_cents: number;
+  daily_rate_cents: number;
+  units: number;
+  lat: number;
+  lon: number;
+  city: string;
+}
+
+export interface DamageInput {
+  unit_index: number;
+  pct_bps: number;
+  description: string;
+}
+
+export const api = {
+  // auth
+  register: (email: string, name: string, password: string) =>
+    request<{ token: string; user: User }>('POST', '/auth/register', { email, name, password }),
+  login: (email: string, password: string) => request<{ token: string; user: User }>('POST', '/auth/login', { email, password }),
+  me: () => request<User>('GET', '/auth/me'),
+
+  // catálogo
+  cities: () => request<City[]>('GET', '/cities'),
+  terms: () => request<Term>('GET', '/terms'),
+  search: (p: { q?: string; lat?: number; lon?: number; start?: string; end?: string; size?: string; radius_km?: number }) =>
+    request<SearchResult[]>('GET', `/search${qs(p)}`),
+  equipment: (id: number) => request<Equipment>('GET', `/equipments/${id}`),
+  calendar: (id: number, from: string, to: string) => request<CalendarDay[]>('GET', `/equipments/${id}/calendar${qs({ from, to })}`),
+
+  // locador
+  myEquipments: () => request<Equipment[]>('GET', '/equipments/mine'),
+  createEquipment: (data: EquipmentInput) => request<Equipment>('POST', '/equipments', data),
+  updateEquipment: (id: number, data: Partial<EquipmentInput>) => request<Equipment>('PATCH', `/equipments/${id}`, data),
+  uploadMedia: (id: number, kind: MediaKind, file: PickedFile) => {
+    const form = new FormData();
+    form.append('kind', kind);
+    appendFile(form, 'file', file);
+    return request<Media>('POST', `/equipments/${id}/media`, undefined, form);
+  },
+  addWindow: (id: number, start_date: string, end_date: string) =>
+    request<Equipment>('POST', `/equipments/${id}/windows`, { start_date, end_date }),
+  deleteWindow: (id: number, windowId: number) => request<void>('DELETE', `/equipments/${id}/windows/${windowId}`),
+  received: () => request<Booking[]>('GET', '/bookings/received'),
+  balance: () => request<Balance>('GET', '/me/balance'),
+  startBooking: (id: number) => request<Booking>('POST', `/bookings/${id}/start`),
+  noShow: (id: number) => request<Booking>('POST', `/bookings/${id}/no-show`),
+  registerReturn: (id: number, items: DamageInput[], returned_date?: string) =>
+    request<Booking>('POST', `/bookings/${id}/return`, { items, returned_date }),
+  uploadDamagePhoto: (id: number, unitIndex: number, file: PickedFile) => {
+    const form = new FormData();
+    form.append('unit_index', String(unitIndex));
+    appendFile(form, 'file', file);
+    return request<Booking>('POST', `/bookings/${id}/damage-photos`, undefined, form);
+  },
+
+  // cliente
+  book: (equipment_id: number, start_date: string, end_date: string, units: number, term_version: string) =>
+    request<Booking>('POST', '/bookings', { equipment_id, start_date, end_date, units, accept_terms: true, term_version }),
+  pay: (id: number, method: 'PIX' | 'CARTAO', card_number?: string) =>
+    request<Booking>('POST', `/bookings/${id}/pay`, { method, card_number }),
+  myBookings: () => request<Booking[]>('GET', '/bookings/mine'),
+  booking: (id: number) => request<Booking>('GET', `/bookings/${id}`),
+  cancel: (id: number) => request<Booking>('POST', `/bookings/${id}/cancel`),
+  acceptDamage: (id: number) => request<Booking>('POST', `/bookings/${id}/damage/accept`),
+  contestDamage: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/damage/contest`, { reason }),
+  reportReturn: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/report-return`, { reason }),
+
+  // admin
+  adminQueue: (status = 'EM_ANALISE') => request<Equipment[]>('GET', `/admin/equipments${qs({ status })}`),
+  approve: (id: number) => request<Equipment>('POST', `/admin/equipments/${id}/approve`),
+  reject: (id: number, reason: string) => request<Equipment>('POST', `/admin/equipments/${id}/reject`, { reason }),
+  disputes: () => request<Booking[]>('GET', '/admin/disputes'),
+  resolve: (id: number, items: { unit_index: number; pct_bps: number }[], returned_date?: string) =>
+    request<Booking>('POST', `/admin/bookings/${id}/resolve`, { items, returned_date }),
+};

@@ -1,0 +1,52 @@
+import { Link, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
+
+import { useAuth } from '@/auth/AuthContext';
+import { Button, ErrorText, Field, Notice, Screen, T } from '@/components/ui';
+import { space } from '@/theme';
+
+export default function Login() {
+  const { signIn } = useAuth();
+  const router = useRouter();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    setError(null);
+    setBusy(true);
+    try {
+      await signIn(email, password);
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Screen maxWidth={440}>
+      <T v="display">Argila</T>
+      <T v="body">Locação de máquinas pesadas entre quem tem e quem precisa.</T>
+      <View style={{ gap: space(4), marginTop: space(2) }}>
+        <Field label="E-mail" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+        <Field label="Senha" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" onSubmitEditing={submit} />
+        <ErrorText error={error} />
+        <Button label="Entrar" onPress={submit} loading={busy} disabled={!email || !password} />
+        <Link href="/register" style={{ alignSelf: 'center' }}>
+          <T v="small">Ainda não tem conta? Criar conta</T>
+        </Link>
+      </View>
+      <Notice title="Contas de demonstração">
+        <T v="small">Senha de todas: demo1234</T>
+        <T v="small" selectable>cliente1@argila.dev (cliente)</T>
+        <T v="small" selectable>locadora1@argila.dev (locador)</T>
+        <T v="small" selectable>admin@argila.dev (administração)</T>
+      </Notice>
+    </Screen>
+  );
+}
