@@ -113,3 +113,19 @@ def test_damage_photo_is_stored_without_gps(client, clock, owner, customer, eq):
     img = Image.open(io.BytesIO(client.get(url).content))
     assert not img.getexif() and not img.info.get("exif")
     assert len(set(settings.media_dir.iterdir()) - before) == 1  # o bruto enviado não fica
+
+
+def test_damage_photo_waits_in_the_same_queue_as_listing_photos(client, clock, owner, customer, eq, monkeypatch):  # noqa: F811
+    import threading
+
+    from app.services import photos
+
+    b = _returned(client, clock, owner, customer, eq)
+    full = threading.BoundedSemaphore(1)
+    full.acquire()
+    monkeypatch.setattr(photos, "_slots", full)
+    monkeypatch.setattr(photos, "QUEUE_WAIT_S", 0.05)
+    before = set(settings.media_dir.iterdir())
+    r = _damage_photo(client, owner, b["id"], real_jpeg())
+    assert r.status_code == 503 and "tente de novo" in r.json()["detail"].lower()
+    assert set(settings.media_dir.iterdir()) == before

@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import logging
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -133,17 +134,26 @@ def _on_white(adjusted: Image.Image, mask: Image.Image) -> Image.Image | None:
 
 def clean_photo(data: bytes) -> bytes:
     """Foto de evidência (laudo de dano): confere que é imagem e regrava sem metadados, sem tratar."""
-    return _jpeg(_open(data), 92)
+    with _queue_slot():
+        return _jpeg(_open(data), 92)
 
 
 def treat_photo(data: bytes, segmenter: Segmenter | None) -> TreatedPhoto:
     """Valida e trata a foto. Lança ``PhotoRejected`` com o motivo para o locador."""
-    if not _slots.acquire(timeout=QUEUE_WAIT_S):
+    with _queue_slot():
+        return _treat(data, segmenter)
+
+
+@contextmanager
+def _queue_slot():
+    """Decodificar imagem grande pesa: toda foto passa pela mesma fila de 2 vagas."""
+    slots = _slots
+    if not slots.acquire(timeout=QUEUE_WAIT_S):
         raise PhotoQueueBusy("Muitas fotos sendo tratadas agora. Tente de novo em alguns segundos.")
     try:
-        return _treat(data, segmenter)
+        yield
     finally:
-        _slots.release()
+        slots.release()
 
 
 def _treat(data: bytes, segmenter: Segmenter | None) -> TreatedPhoto:

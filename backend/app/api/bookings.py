@@ -72,7 +72,7 @@ from fastapi import File, Form, HTTPException, UploadFile  # noqa: E402
 from ..schemas import ReasonIn, ReturnIn  # noqa: E402
 from ..config import settings  # noqa: E402
 from ..services.media import delete_media, save_upload, write_media  # noqa: E402
-from ..services.photos import PhotoRejected, clean_photo  # noqa: E402
+from ..services.photos import PhotoQueueBusy, PhotoRejected, clean_photo  # noqa: E402
 
 
 @router.post("/bookings/{booking_id}/start", response_model=BookingOut)
@@ -116,6 +116,8 @@ def damage_photo(
         cleaned = clean_photo((settings.media_dir / raw).read_bytes())
     except PhotoRejected as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    except PhotoQueueBusy as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     finally:
         delete_media(raw)
     item.photo_path = write_media(cleaned, ".jpg")
