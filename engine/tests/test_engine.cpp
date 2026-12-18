@@ -6,6 +6,7 @@
 
 #include "argila/calendar.hpp"
 #include "argila/geo.hpp"
+#include "argila/image.hpp"
 #include "argila/pricing.hpp"
 
 static int failures = 0;
@@ -44,6 +45,45 @@ int main() {
     CHECK((free == std::vector<std::int64_t>{0, 2, 2, 1, 0, 1, 2}));
     CHECK(fits(2, {{10, 20}}, {{12, 14, 1}}, 12, 14, 1));
     CHECK(!fits(2, {{10, 20}}, {{12, 14, 1}}, 18, 22, 1));
+
+    // ---------- imagem ----------
+    {
+        std::string flat(3 * 6 * 5, static_cast<char>(100));
+        auto st = image_stats(flat, 6, 5);
+        CHECK(std::get<0>(st) == 100.0 && std::get<1>(st) == 0.0);
+
+        std::string board;
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                board.append(3, static_cast<char>((x + y) % 2 ? 255 : 0));
+        CHECK(std::get<1>(image_stats(board, 8, 8)) == 1020.0 * 1020.0);
+
+        std::string dull;
+        for (int v = 60; v <= 180; ++v) dull.append(3, static_cast<char>(v));
+        auto adj = honest_adjust(dull, 121, 1);
+        // v=60 → ((60-24)*255 + 91) / 182 = 50 ; v=180 → 219
+        CHECK(static_cast<unsigned char>(adj[0]) == 50);
+        CHECK(static_cast<unsigned char>(adj[3 * 120]) == 219);
+
+        std::string alpha(100, '\0');
+        for (int y = 2; y < 6; ++y)
+            for (int x = 3; x < 8; ++x) alpha[y * 10 + x] = static_cast<char>(255);
+        alpha[0] = static_cast<char>(100);
+        auto ms = mask_stats(alpha, 10, 10);
+        CHECK(ms == std::make_tuple(2000LL, 476LL, 3LL, 2LL, 7LL, 5LL));
+        CHECK(mask_stats(std::string(16, '\0'), 4, 4) ==
+              std::make_tuple(0LL, 0LL, -1LL, -1LL, -1LL, -1LL));
+
+        std::string px = {10, 20, 30, 10, 20, 30};
+        std::string a2 = {static_cast<char>(255), 0};
+        auto comp = composite_white(px, a2, 2, 1);
+        CHECK(comp.substr(0, 3) == std::string({10, 20, 30}));
+        CHECK(comp.substr(3) == std::string(3, static_cast<char>(255)));
+
+        bool bad = false;
+        try { honest_adjust(std::string(5, '\0'), 2, 1); } catch (const std::invalid_argument&) { bad = true; }
+        CHECK(bad);
+    }
 
     if (failures == 0) std::puts("argila_tests: todos os testes passaram");
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

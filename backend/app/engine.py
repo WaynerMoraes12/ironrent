@@ -26,6 +26,10 @@ quote = _impl.quote
 damage_amount = _impl.damage_amount
 free_units = _impl.free_units
 fits = _impl.fits
+image_stats = _impl.image_stats
+honest_adjust = _impl.honest_adjust
+mask_stats = _impl.mask_stats
+composite_white = _impl.composite_white
 
 __all__ = [
     "ENGINE_NAME",
@@ -36,4 +40,8 @@ __all__ = [
     "damage_amount",
     "free_units",
     "fits",
+    "image_stats",
+    "honest_adjust",
+    "mask_stats",
+    "composite_white",
 ]

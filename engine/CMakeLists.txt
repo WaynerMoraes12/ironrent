@@ -8,7 +8,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(ARGILA_BUILD_PYTHON "Gera o módulo Python (pybind11)" ON)
 option(ARGILA_BUILD_TESTS "Gera os testes nativos em C++" OFF)
 
-add_library(argila_core STATIC src/geo.cpp src/pricing.cpp src/calendar.cpp)
+add_library(argila_core STATIC src/geo.cpp src/pricing.cpp src/calendar.cpp src/image.cpp)
 target_include_directories(argila_core PUBLIC include)
 if(MSVC)
   target_compile_options(argila_core PRIVATE /W4 /utf-8)

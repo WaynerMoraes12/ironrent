@@ -110,3 +110,98 @@ def fits(
     if end < start or units < 1:
         return False
     return min(free_units(total_units, windows, bookings, start, end)) >= units
+
+
+# ---------- Imagem (fotos do anúncio) ----------
+# Buffers: RGB intercalado (3·w·h bytes) ou alfa (w·h bytes). Tudo em inteiros
+# para o resultado ser idêntico, bit a bit, ao do motor C++.
+
+import numpy as _np  # noqa: E402
+
+PERCENTILE_BPS = 50  # corte de 0,5% em cada ponta do histograma
+MAX_LO = 24  # o preto nunca sobe acima disto...
+MIN_HI = 206  # ...nem o branco desce abaixo disto: ganho máximo 255/182 ≈ 1,40
+ALPHA_SOLID = 128
+ALPHA_FAINT = 32
+ALPHA_SURE = 224
+
+
+def _check(buf: bytes, width: int, height: int, channels: int) -> int:
+    if width < 1 or height < 1 or len(buf) != width * height * channels:
+        raise ValueError("tamanho do buffer não confere com largura × altura")
+    return width * height
+
+
+def _luma(rgb: bytes, width: int, height: int) -> _np.ndarray:
+    a = _np.frombuffer(rgb, dtype=_np.uint8).reshape(height, width, 3).astype(_np.int64)
+    return (77 * a[..., 0] + 150 * a[..., 1] + 29 * a[..., 2]) >> 8
+
+
+def image_stats(rgb: bytes, width: int, height: int) -> tuple[float, float]:
+    n = _check(rgb, width, height, 3)
+    y = _luma(rgb, width, height)
+    mean = int(y.sum()) / n
+    if width < 3 or height < 3:
+        return mean, 0.0
+    lap = 4 * y[1:-1, 1:-1] - y[:-2, 1:-1] - y[2:, 1:-1] - y[1:-1, :-2] - y[1:-1, 2:]
+    m = lap.size
+    s, ss = int(lap.sum()), int((lap * lap).sum())
+    return mean, ss / m - (s / m) ** 2
+
+
+def _levels(hist: list[int], n: int) -> tuple[int, int]:
+    cut = n * PERCENTILE_BPS // BPS_DENOMINATOR
+    lo, acc = 255, 0
+    for v in range(256):
+        acc += hist[v]
+        if acc > cut:
+            lo = v
+            break
+    hi, acc = 0, 0
+    for v in range(255, -1, -1):
+        acc += hist[v]
+        if acc > cut:
+            hi = v
+            break
+    return min(lo, MAX_LO), max(hi, MIN_HI)
+
+
+def _lut(lo: int, hi: int) -> list[int]:
+    span = hi - lo
+    return [0 if v < lo else min(255, ((v - lo) * 255 + span // 2) // span) for v in range(256)]
+
+
+def honest_adjust(rgb: bytes, width: int, height: int) -> bytes:
+    """Níveis por canal com corte de 0,5% e ganho limitado. Global: mesma curva para a imagem toda."""
+    n = _check(rgb, width, height, 3)
+    a = _np.frombuffer(rgb, dtype=_np.uint8).reshape(n, 3)
+    out = _np.empty_like(a)
+    for c in range(3):
+        hist = _np.bincount(a[:, c], minlength=256).tolist()
+        lut = _np.array(_lut(*_levels(hist, n)), dtype=_np.uint8)
+        out[:, c] = lut[a[:, c]]
+    return out.tobytes()
+
+
+def mask_stats(alpha: bytes, width: int, height: int) -> tuple[int, int, int, int, int, int]:
+    """(cobertura em bps, borda incerta em bps, x0, y0, x1, y1 da área sólida; −1 se vazia)."""
+    n = _check(alpha, width, height, 1)
+    a = _np.frombuffer(alpha, dtype=_np.uint8).reshape(height, width)
+    solid = a >= ALPHA_SOLID
+    visible = int((a >= ALPHA_FAINT).sum())
+    uncertain = int(((a >= ALPHA_FAINT) & (a < ALPHA_SURE)).sum())
+    count = int(solid.sum())
+    coverage = count * BPS_DENOMINATOR // n
+    unc = uncertain * BPS_DENOMINATOR // visible if visible else 0
+    if count == 0:
+        return coverage, unc, -1, -1, -1, -1
+    ys, xs = _np.nonzero(solid)
+    return coverage, unc, int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
+
+
+def composite_white(rgb: bytes, alpha: bytes, width: int, height: int) -> bytes:
+    n = _check(rgb, width, height, 3)
+    _check(alpha, width, height, 1)
+    c = _np.frombuffer(rgb, dtype=_np.uint8).reshape(n, 3).astype(_np.int32)
+    a = _np.frombuffer(alpha, dtype=_np.uint8).astype(_np.int32)[:, None]
+    return ((c * a + 255 * (255 - a) + 127) // 255).astype(_np.uint8).tobytes()

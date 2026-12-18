@@ -78,3 +78,24 @@ def test_calendar_parity(rnd):
         units = rnd.randint(0, 4)
         assert list(cpp.free_units(total, windows, bookings, start, end)) == py.free_units(total, windows, bookings, start, end)
         assert cpp.fits(total, windows, bookings, start, end, units) == py.fits(total, windows, bookings, start, end, units)
+
+
+def _image(rnd, w, h, lo=0, hi=255):
+    return bytes(rnd.randint(lo, hi) for _ in range(3 * w * h))
+
+
+def test_image_ops_parity(rnd):
+    for _ in range(40):
+        w, h = rnd.randint(1, 40), rnd.randint(1, 30)
+        lo = rnd.randint(0, 120)
+        img = _image(rnd, w, h, lo, rnd.randint(lo, 255))
+        alpha = bytes(rnd.choice((0, 0, 255, 255, rnd.randint(0, 255))) for _ in range(w * h))
+        assert cpp.image_stats(img, w, h) == py.image_stats(img, w, h)
+        assert cpp.honest_adjust(img, w, h) == py.honest_adjust(img, w, h)
+        assert cpp.mask_stats(alpha, w, h) == py.mask_stats(alpha, w, h)
+        assert cpp.composite_white(img, alpha, w, h) == py.composite_white(img, alpha, w, h)
+
+
+def test_image_ops_return_bytes():
+    out = cpp.honest_adjust(b"\x10\x20\x30", 1, 1)
+    assert isinstance(out, bytes) and len(out) == 3
