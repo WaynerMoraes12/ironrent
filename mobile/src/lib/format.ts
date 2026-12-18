@@ -4,11 +4,15 @@ const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' 
 
 export const money = (cents: number) => brl.format(cents / 100);
 
-/** Converte "1.234,56" / "1234.56" / "1234" em centavos. */
+/** Converte "1.234,56" / "420.000" / "1234.56" / "1234" em centavos (ponto + 3 dígitos = milhar). */
 export function parseMoney(text: string): number | null {
   const clean = text.replace(/[^\d,.-]/g, '');
   if (!clean) return null;
-  const normalized = clean.includes(',') ? clean.replace(/\./g, '').replace(',', '.') : clean;
+  const normalized = clean.includes(',')
+    ? clean.replace(/\./g, '').replace(',', '.')
+    : /^\d{1,3}(\.\d{3})+$/.test(clean)
+      ? clean.replace(/\./g, '')
+      : clean;
   const value = Number(normalized);
   return Number.isFinite(value) && value > 0 ? Math.round(value * 100) : null;
 }

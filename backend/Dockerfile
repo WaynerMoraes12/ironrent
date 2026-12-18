@@ -22,7 +22,7 @@ RUN pip install "./backend[recorte]" \
  && chmod -R a+rX /srv/models
 
 WORKDIR /srv/backend
-ENV ARGILA_DATABASE_URL=sqlite:////data/argila.db ARGILA_MEDIA_DIR=/data/media
+ENV ARGILA_DATABASE_URL=sqlite:////data/argila.db ARGILA_MEDIA_DIR=/data/media ARGILA_PRIVATE_MEDIA_DIR=/data/media_private
 VOLUME ["/data"]
 EXPOSE 8000
 

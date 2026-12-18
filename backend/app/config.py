@@ -25,7 +25,10 @@ class Settings:
     database_url: str = os.environ.get("ARGILA_DATABASE_URL", f"sqlite:///{BASE_DIR / 'argila.db'}")
     secret_key: str = os.environ.get("ARGILA_SECRET", DEV_SECRET)
     token_ttl_hours: int = 24 * 7
-    media_dir: Path = Path(os.environ.get("ARGILA_MEDIA_DIR", BASE_DIR / "media"))
+    media_dir: Path = Path(os.environ.get("ARGILA_MEDIA_DIR", BASE_DIR / "media"))  # público (/media)
+    # Documentos de posse: fora do diretório público, servidos só por link assinado e temporário.
+    private_media_dir: Path = Path(os.environ.get("ARGILA_PRIVATE_MEDIA_DIR", BASE_DIR / "media_private"))
+    private_link_ttl_s: int = 3600
     cors_origins: list[str] = field(default_factory=lambda: os.environ.get("ARGILA_CORS", "*").split(","))
 
     # Margem da plataforma por porte (valor declarado do equipamento).
@@ -40,6 +43,10 @@ class Settings:
     default_radius_km: float = 300.0
     no_show_grace_hours: int = 24
     max_calendar_days: int = 180
+
+    # Provas de posse por anúncio (cada vídeo pode ter até 200 MB).
+    max_videos: int = 3
+    max_documents: int = 10
 
     # Fotos do anúncio: limites e critérios de qualidade/recorte.
     max_photos: int = 8

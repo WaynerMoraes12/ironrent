@@ -27,10 +27,15 @@ ORIGINAL_MAX_SIDE = 4000  # lado maior da original guardada (JPEG já decodifica
 MAX_PIXELS = 50_000_000  # pelo cabeçalho, antes de decodificar (PNG/WEBP: metade)
 FORMATS = ["JPEG", "PNG", "WEBP"]
 _slots = threading.BoundedSemaphore(2)  # no máximo 2 fotos sendo tratadas ao mesmo tempo
+QUEUE_WAIT_S = 20.0  # espera máxima por uma vaga; depois disso, "tente de novo"
 
 
 class PhotoRejected(Exception):
     """Foto que não dá para tratar sem enganar: o locador precisa refazer."""
+
+
+class PhotoQueueBusy(Exception):
+    """Muitas fotos sendo tratadas agora."""
 
 
 @dataclass(frozen=True)
@@ -60,7 +65,8 @@ def _open(data: bytes) -> Image.Image:
 def _jpeg(img: Image.Image, quality: int) -> bytes:
     buf = io.BytesIO()
     # 4:4:4: sem subamostragem de cor, a borda da máquina não "vaza" no branco
-    img.save(buf, "JPEG", quality=quality, optimize=True, subsampling=0)
+    # sem optimize=True: com ele o Pillow estoura o buffer em fotos muito granuladas
+    img.save(buf, "JPEG", quality=quality, subsampling=0)
     return buf.getvalue()
 
 
@@ -125,10 +131,19 @@ def _on_white(adjusted: Image.Image, mask: Image.Image) -> Image.Image | None:
     return canvas
 
 
+def clean_photo(data: bytes) -> bytes:
+    """Foto de evidência (laudo de dano): confere que é imagem e regrava sem metadados, sem tratar."""
+    return _jpeg(_open(data), 92)
+
+
 def treat_photo(data: bytes, segmenter: Segmenter | None) -> TreatedPhoto:
     """Valida e trata a foto. Lança ``PhotoRejected`` com o motivo para o locador."""
-    with _slots:
+    if not _slots.acquire(timeout=QUEUE_WAIT_S):
+        raise PhotoQueueBusy("Muitas fotos sendo tratadas agora. Tente de novo em alguns segundos.")
+    try:
         return _treat(data, segmenter)
+    finally:
+        _slots.release()
 
 
 def _treat(data: bytes, segmenter: Segmenter | None) -> TreatedPhoto:

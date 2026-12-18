@@ -142,3 +142,22 @@ def test_admin_filter_by_status(client, owner, admin):
     client.post(f"/admin/equipments/{eq['id']}/approve", headers=auth(admin))
     approved = client.get("/admin/equipments?status=APROVADO", headers=auth(admin)).json()
     assert [e["id"] for e in approved] == [eq["id"]]
+
+
+def test_video_and_document_uploads_are_capped(client, owner, monkeypatch):
+    """Achado da revisão final: sem limite, uma conta enchia o disco com vídeos de 200 MB."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "max_videos", 2)
+    monkeypatch.setattr(settings, "max_documents", 1)
+    eq = create_equipment(client, owner)
+    assert upload(client, owner, eq["id"]).status_code == 201
+    assert upload(client, owner, eq["id"]).status_code == 201
+    r = upload(client, owner, eq["id"])
+    assert r.status_code == 409 and "2 vídeos" in r.json()["detail"]
+    assert upload(client, owner, eq["id"], kind="DOCUMENTO", filename="nf.pdf").status_code == 201
+    r = upload(client, owner, eq["id"], kind="DOCUMENTO", filename="nf2.pdf")
+    assert r.status_code == 409 and "1 documento" in r.json()["detail"]
+    # os recusados não ficam no disco (documentos vão para o diretório privado)
+    assert len(list(settings.media_dir.iterdir())) == 2
+    assert len(list(settings.private_media_dir.iterdir())) == 1

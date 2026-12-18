@@ -4,6 +4,7 @@
 **/.pytest_cache
 **/*.db
 backend/media
+backend/media_private
 engine/build*
 mobile/.expo
 mobile/dist

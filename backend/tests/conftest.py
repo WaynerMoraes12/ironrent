@@ -55,6 +55,7 @@ def db(db_sessionmaker):
 @pytest.fixture
 def client(db_sessionmaker, clock, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "media_dir", tmp_path / "media")
+    monkeypatch.setattr(settings, "private_media_dir", tmp_path / "media_private")
     app = create_app(create_tables=False, warm_up_models=False)
 
     def _get_db():

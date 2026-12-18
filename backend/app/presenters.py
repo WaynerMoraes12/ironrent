@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .models import Equipment, EquipmentPhoto
 from .schemas import EquipmentOut, MediaOut, PhotoOut, WindowOut
-from .services.media import media_url
+from .services.media import media_url, private_media_url
 from .services.verification import classify
 
 
@@ -41,9 +41,14 @@ def equipment_out(eq: Equipment, reveal_private: bool) -> EquipmentOut:
         size_class=size,
         fee_bps=bps,
         media=[
-            MediaOut(id=m.id, kind=m.kind, original_name=m.original_name, url=media_url(m.path))
+            MediaOut(
+                id=m.id,
+                kind=m.kind,
+                original_name=m.original_name,
+                url=private_media_url(m.path) if m.kind == "DOCUMENTO" else media_url(m.path),
+            )
             for m in eq.media
-            # documentos são privados (dono e admin); vídeo e fotos são públicos
+            # documentos: só dono e admin, por link assinado e temporário; o vídeo é público
             if reveal_private or m.kind != "DOCUMENTO"
         ],
         photos=[photo_out(p) for p in eq.photos],

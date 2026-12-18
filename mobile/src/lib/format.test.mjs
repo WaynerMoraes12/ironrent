@@ -1,0 +1,28 @@
+// Testes de funções puras do app. Rode com `npm test` (runner nativo do Node 24, que lê .ts).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { parseMoney } from './format.ts';
+
+test('ponto como separador de milhar (pt-BR), sem vírgula', () => {
+  // Achado da revisão final: "420.000" virava R$ 420,00 e derrubava a taxa e o valor de dano.
+  assert.equal(parseMoney('420.000'), 42_000_000);
+  assert.equal(parseMoney('1.350'), 135_000);
+  assert.equal(parseMoney('1.200.000'), 120_000_000);
+});
+
+test('formatos já aceitos continuam iguais', () => {
+  assert.equal(parseMoney('420.000,00'), 42_000_000);
+  assert.equal(parseMoney('R$ 1.350,50'), 135_050);
+  assert.equal(parseMoney('1350'), 135_000);
+  assert.equal(parseMoney('12,5'), 1_250);
+  assert.equal(parseMoney('12.5'), 1_250); // ponto com 1 ou 2 casas = decimal
+  assert.equal(parseMoney('12.50'), 1_250);
+});
+
+test('entradas inválidas', () => {
+  assert.equal(parseMoney(''), null);
+  assert.equal(parseMoney('abc'), null);
+  assert.equal(parseMoney('0'), null);
+  assert.equal(parseMoney('-5'), null);
+});

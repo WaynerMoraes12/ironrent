@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { api, type EquipmentInput } from '@/api/client';
 import type { City, Equipment } from '@/api/types';
 import { Button, ErrorText, Field, Notice, T } from '@/components/ui';
-import { parseMoney } from '@/lib/format';
+import { money, parseMoney } from '@/lib/format';
 import { normalize } from '@/lib/text';
 import { colors, fonts, radius, space } from '@/theme';
 
@@ -43,6 +43,7 @@ export function EquipmentForm({
   const cityMatches = cityQuery.trim() ? cities.filter((c) => normalize(c.name).includes(normalize(cityQuery))).slice(0, 6) : [];
 
   const declaredCents = parseMoney(declared);
+  const dailyPreview = parseMoney(daily);
   const reviewFieldsChanged =
     !!initial && ((declaredCents !== null && declaredCents !== initial.declared_value_cents) || category.trim() !== initial.category);
 
@@ -117,7 +118,7 @@ export function EquipmentForm({
           keyboardType="decimal-pad"
           placeholder="420.000,00"
           error={errors.declared}
-          hint="O mesmo valor do documento. Ele define o porte, a taxa e o valor de um eventual dano."
+          hint={`${declaredCents !== null ? `Entendido: ${money(declaredCents)}. ` : ''}O mesmo valor do documento. Ele define o porte, a taxa e o valor de um eventual dano.`}
         />
         <Field
           style={styles.half}
@@ -127,6 +128,7 @@ export function EquipmentForm({
           keyboardType="decimal-pad"
           placeholder="1.350,00"
           error={errors.daily}
+          hint={dailyPreview !== null ? `Entendido: ${money(dailyPreview)}.` : undefined}
         />
       </View>
 

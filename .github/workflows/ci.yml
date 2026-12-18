@@ -61,4 +61,5 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx expo lint
+      - run: npm test
       - run: npx expo export --platform web

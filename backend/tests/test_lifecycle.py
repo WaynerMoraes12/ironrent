@@ -14,6 +14,19 @@ def eq(client, owner, admin):
     return approved_equipment(client, owner, admin, units=2, declared_value_cents=20_000_000, daily_rate_cents=100_000)
 
 
+def _small_jpeg() -> bytes:
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), (120, 90, 60)).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+_JPEG = _small_jpeg()
+
+
 def post(client, user, url, **kw):
     return client.post(url, headers=auth(user), **kw)
 
@@ -177,7 +190,7 @@ def test_damage_photo_upload(client, clock, owner, customer, eq):
     post(client, owner, f"/bookings/{b['id']}/return", json={"items": [{"unit_index": 0, "pct_bps": 500, "description": "Risco"}]})
     r = client.post(
         f"/bookings/{b['id']}/damage-photos", data={"unit_index": "0"},
-        files={"file": ("risco.jpg", b"\xff\xd8" + b"0" * 50, "image/jpeg")}, headers=auth(owner),
+        files={"file": ("risco.jpg", _JPEG, "image/jpeg")}, headers=auth(owner),
     )
     assert r.status_code == 201, r.text
     detail = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
@@ -224,7 +237,7 @@ def test_declined_extra_days_charge_keeps_state(client, clock, owner, customer, 
 def _photo(client, owner, booking_id, unit="0"):
     return client.post(
         f"/bookings/{booking_id}/damage-photos", data={"unit_index": unit},
-        files={"file": ("risco.jpg", b"\xff\xd8" + b"0" * 50, "image/jpeg")}, headers=auth(owner),
+        files={"file": ("risco.jpg", _JPEG, "image/jpeg")}, headers=auth(owner),
     )
 
 

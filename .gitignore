@@ -14,6 +14,7 @@ _skbuild/
 # Banco e uploads locais
 backend/*.db
 backend/media/
+backend/media_private/
 
 # Node / Expo
 node_modules/

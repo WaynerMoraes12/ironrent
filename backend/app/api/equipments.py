@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import threading
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -9,8 +11,8 @@ from ..deps import current_user, get_db, optional_user
 from ..models import Equipment, EquipmentMedia, EquipmentPhoto, User
 from ..presenters import equipment_out, photo_out
 from ..schemas import EquipmentIn, EquipmentOut, EquipmentPatch, MediaOut, PhotoChoiceIn, PhotoOut
-from ..services.media import delete_media, media_url, save_upload, write_media
-from ..services.photos import PhotoRejected, treat_photo
+from ..services.media import delete_media, media_url, private_media_url, save_upload, write_media
+from ..services.photos import PhotoQueueBusy, PhotoRejected, treat_photo
 from ..services.segment import Segmenter, get_segmenter
 from ..services.verification import new_verification_code
 from ..text import normalize
@@ -20,6 +22,20 @@ router = APIRouter(prefix="/equipments", tags=["equipamentos"])
 # Campos cuja mudança exige nova análise (afetam porte, valor de dano ou o que foi verificado).
 REVIEW_FIELDS = {"declared_value_cents", "category"}
 REVIEW_MEDIA = {"VIDEO", "DOCUMENTO"}
+_MEDIA_NAMES = {"VIDEO": ("vídeo", "vídeos"), "DOCUMENTO": ("documento", "documentos")}
+_media_lock = threading.Lock()  # um processo; com vários workers, trocar por trava no banco
+
+
+def _check_media_limit(db: Session, eq: Equipment, kind: str) -> None:
+    limit = settings.max_videos if kind == "VIDEO" else settings.max_documents
+    count = db.scalar(
+        select(func.count(EquipmentMedia.id)).where(EquipmentMedia.equipment_id == eq.id, EquipmentMedia.kind == kind)
+    )
+    if count >= limit:
+        one, many = _MEDIA_NAMES[kind]
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"Limite de {limit} {one if limit == 1 else many} por anúncio."
+        )
 
 
 def get_owned(db: Session, eq_id: int, user: User) -> Equipment:
@@ -91,19 +107,33 @@ def upload_media(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Fotos do anúncio vão pela área de fotos (/equipments/{id}/photos)."
         )
-    name = save_upload(file, kind)
-    media = EquipmentMedia(equipment_id=eq.id, kind=kind, original_name=file.filename or name, path=name)
-    db.add(media)
-    # Nova prova (vídeo/documento) num anúncio aprovado ou reprovado volta para análise.
-    # O código não muda: o vídeo enviado acabou de ser gravado com ele.
-    if kind in REVIEW_MEDIA and eq.status != "EM_ANALISE":
-        eq.status = "EM_ANALISE"
-        eq.rejection_reason = None
-    db.commit()
-    return MediaOut(id=media.id, kind=media.kind, original_name=media.original_name, url=media_url(media.path))
+    if kind in _MEDIA_NAMES:
+        _check_media_limit(db, eq, kind)  # antes de receber o arquivo (pode ter 200 MB)
+    private = kind == "DOCUMENTO"
+    name = save_upload(file, kind, private=private)
+    with _media_lock:
+        try:
+            if kind in _MEDIA_NAMES:
+                _check_media_limit(db, eq, kind)  # de novo: outro envio pode ter terminado antes
+        except HTTPException:
+            delete_media(name, private=private)
+            raise
+        media = EquipmentMedia(equipment_id=eq.id, kind=kind, original_name=file.filename or name, path=name)
+        db.add(media)
+        # Nova prova (vídeo/documento) num anúncio aprovado ou reprovado volta para análise.
+        # O código não muda: o vídeo enviado acabou de ser gravado com ele.
+        if kind in REVIEW_MEDIA and eq.status != "EM_ANALISE":
+            eq.status = "EM_ANALISE"
+            eq.rejection_reason = None
+        db.commit()
+    url = private_media_url(media.path) if private else media_url(media.path)
+    return MediaOut(id=media.id, kind=media.kind, original_name=media.original_name, url=url)
 
 
 # ---------- Fotos do anúncio ----------
+
+
+_photo_lock = threading.Lock()  # um processo; com vários workers, trocar por trava no banco
 
 
 def _owned_photo(db: Session, eq: Equipment, photo_id: int) -> EquipmentPhoto:
@@ -132,16 +162,25 @@ def upload_photo(
         treated = treat_photo((settings.media_dir / raw).read_bytes(), segmenter)
     except PhotoRejected as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    except PhotoQueueBusy as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     finally:
         delete_media(raw)
-    photo = EquipmentPhoto(
-        equipment_id=eq.id,
-        original_path=write_media(treated.original_jpeg, ".jpg"),
-        treated_path=write_media(treated.jpeg, ".jpg"),
-        treatment=treated.treatment,
-    )
-    db.add(photo)
-    db.commit()
+    # O tratamento leva segundos: o limite é conferido de novo, sob trava, na hora de gravar.
+    with _photo_lock:
+        count = db.scalar(select(func.count(EquipmentPhoto.id)).where(EquipmentPhoto.equipment_id == eq.id))
+        if count >= settings.max_photos:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, f"Limite de {settings.max_photos} fotos por anúncio. Remova uma para enviar outra."
+            )
+        photo = EquipmentPhoto(
+            equipment_id=eq.id,
+            original_path=write_media(treated.original_jpeg, ".jpg"),
+            treated_path=write_media(treated.jpeg, ".jpg"),
+            treatment=treated.treatment,
+        )
+        db.add(photo)
+        db.commit()
     return photo_out(photo)
 
 

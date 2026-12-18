@@ -302,3 +302,74 @@ def test_faint_mask_ghosts_become_pure_white(client, owner, use_segmenter):
     x0, y0, _, _ = BOX
     inner = out[oy + hole[1] - y0 + 3 : oy + hole[3] - y0 - 3, ox + hole[0] - x0 + 3 : ox + hole[2] - x0 - 3]
     assert inner.min() >= 245  # sem o endurecimento da máscara ficaria em ~213
+
+
+def test_very_grainy_photo_is_treated_not_500(client, owner, use_segmenter):
+    """Achado da revisão final: JPEG com optimize=True estourava o buffer do Pillow em foto granulada."""
+    rnd = np.random.default_rng(5)
+    img = rnd.integers(0, 256, size=(H, W, 3), dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(img, "RGB").save(buf, "PNG")
+    eq = create_equipment(client, owner)
+    r = send(client, owner, eq["id"], buf.getvalue())
+    assert r.status_code == 201, r.text
+
+
+def test_photo_limit_holds_under_concurrent_uploads(client, make_user, use_segmenter, monkeypatch, tmp_path):
+    """Achado da revisão final: o limite era conferido antes de segundos de processamento."""
+    import threading
+    import time
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app import deps, models
+    from app.api import equipments as api_eq
+
+    # Banco em arquivo (como em produção): o SQLite em memória dos testes usa uma conexão
+    # única, que não aguenta sessões simultâneas em threads diferentes.
+    engine = create_engine(f"sqlite:///{tmp_path / 'race.db'}", connect_args={"check_same_thread": False})
+    models.Base.metadata.create_all(engine)
+    sm = sessionmaker(bind=engine, expire_on_commit=False)
+
+    def _get_db():
+        with sm() as s:
+            yield s
+
+    client.app.dependency_overrides[deps.get_db] = _get_db
+    owner = make_user("Locadora Corrida")
+
+    real = api_eq.treat_photo
+
+    def slow(data, seg):
+        time.sleep(0.3)
+        return real(data, seg)
+
+    monkeypatch.setattr(api_eq, "treat_photo", slow)
+    monkeypatch.setattr(settings, "max_photos", 1)
+    eq = create_equipment(client, owner)
+    codes = []
+    threads = [threading.Thread(target=lambda: codes.append(send(client, owner, eq["id"]).status_code)) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(codes) == [201, 409, 409, 409]
+    assert len(client.get(f"/equipments/{eq['id']}", headers=auth(owner)).json()["photos"]) == 1
+    assert len(list(settings.media_dir.iterdir())) == 2  # só original + tratada da que entrou
+    engine.dispose()
+
+
+def test_busy_photo_queue_answers_503_instead_of_hanging(client, owner, use_segmenter, monkeypatch):
+    import threading
+
+    from app.services import photos
+
+    full = threading.BoundedSemaphore(1)
+    full.acquire()
+    monkeypatch.setattr(photos, "_slots", full)
+    monkeypatch.setattr(photos, "QUEUE_WAIT_S", 0.05)
+    eq = create_equipment(client, owner)
+    r = send(client, owner, eq["id"])
+    assert r.status_code == 503 and "tente de novo" in r.json()["detail"].lower()
+    assert not any(settings.media_dir.iterdir())
