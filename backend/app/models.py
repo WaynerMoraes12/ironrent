@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from sqlalchemy import Boolean, Date, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base, UTCDateTime, utcnow
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Equipment(Base):
+    __tablename__ = "equipments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    category: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(Text, default="")
+    search_text: Mapped[str] = mapped_column(Text, default="")  # nome+categoria sem acento, minúsculo
+    declared_value_cents: Mapped[int] = mapped_column(Integer)
+    daily_rate_cents: Mapped[int] = mapped_column(Integer)
+    units: Mapped[int] = mapped_column(Integer, default=1)
+    lat: Mapped[float] = mapped_column(Float)
+    lon: Mapped[float] = mapped_column(Float)
+    city: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(20), default="EM_ANALISE", index=True)
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verification_code: Mapped[str] = mapped_column(String(12))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    owner: Mapped[User] = relationship()
+    media: Mapped[list[EquipmentMedia]] = relationship(back_populates="equipment", cascade="all, delete-orphan")
+    windows: Mapped[list[AvailabilityWindow]] = relationship(
+        back_populates="equipment", cascade="all, delete-orphan", order_by="AvailabilityWindow.start_date"
+    )
+
+
+class EquipmentMedia(Base):
+    __tablename__ = "equipment_media"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipments.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # VIDEO | DOCUMENTO | FOTO
+    original_name: Mapped[str] = mapped_column(String(255))
+    path: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    equipment: Mapped[Equipment] = relationship(back_populates="media")
+
+
+class AvailabilityWindow(Base):
+    __tablename__ = "availability_windows"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipments.id"), index=True)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    equipment: Mapped[Equipment] = relationship(back_populates="windows")
+
+
+class Booking(Base):
+    __tablename__ = "bookings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipments.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    units: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    # Cópia das condições no momento da reserva.
+    daily_rate_cents: Mapped[int] = mapped_column(Integer)
+    declared_value_cents: Mapped[int] = mapped_column(Integer)
+    size_class: Mapped[str] = mapped_column(String(10))
+    fee_bps: Mapped[int] = mapped_column(Integer)
+    subtotal_cents: Mapped[int] = mapped_column(Integer)
+    fee_cents: Mapped[int] = mapped_column(Integer)
+    payout_cents: Mapped[int] = mapped_column(Integer)
+    term_version: Mapped[str] = mapped_column(String(20))
+    term_accepted_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    returned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    returned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    extra_days: Mapped[int] = mapped_column(Integer, default=0)
+    cancelled_by: Mapped[str | None] = mapped_column(String(12), nullable=True)  # CLIENTE | LOCADOR | SISTEMA
+    damage_status: Mapped[str] = mapped_column(String(12), default="NENHUM")
+    damage_amount_cents: Mapped[int] = mapped_column(Integer, default=0)
+    dispute_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    equipment: Mapped[Equipment] = relationship()
+    customer: Mapped[User] = relationship()
+    damage_items: Mapped[list[DamageItem]] = relationship(
+        back_populates="booking", cascade="all, delete-orphan", order_by="DamageItem.unit_index"
+    )
+
+
+class DamageItem(Base):
+    __tablename__ = "damage_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), index=True)
+    unit_index: Mapped[int] = mapped_column(Integer)
+    pct_bps: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str] = mapped_column(Text, default="")
+    photo_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    booking: Mapped[Booking] = relationship(back_populates="damage_items")
+
+
+class LedgerEntry(Base):
+    __tablename__ = "ledger_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)  # None = plataforma
+    kind: Mapped[str] = mapped_column(String(16))  # CHARGE|FEE|PAYOUT|REFUND|DAMAGE_CHARGE|DAMAGE_CREDIT
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    available: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import itertools
+from datetime import datetime, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app import deps, models
+from app.config import settings
+from app.main import create_app
+from app.security import hash_password
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2027, 3, 1, 12, 0, tzinfo=timezone.utc)
+
+    def set(self, iso: str) -> None:
+        self.now = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def db_sessionmaker():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    models.Base.metadata.create_all(engine)
+    yield sessionmaker(bind=engine, expire_on_commit=False)
+    engine.dispose()
+
+
+@pytest.fixture
+def db(db_sessionmaker):
+    with db_sessionmaker() as s:
+        yield s
+
+
+@pytest.fixture
+def client(db_sessionmaker, clock, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "media_dir", tmp_path / "media")
+    app = create_app(create_tables=False)
+
+    def _get_db():
+        with db_sessionmaker() as s:
+            yield s
+
+    app.dependency_overrides[deps.get_db] = _get_db
+    app.dependency_overrides[deps.get_now] = lambda: clock.now
+    with TestClient(app) as c:
+        yield c
+
+
+_seq = itertools.count()
+
+
+@pytest.fixture
+def make_user(client, db_sessionmaker):
+    """Cria um usuário pela API (ou admin direto no banco) e devolve headers de auth."""
+
+    def _make(name: str = "Usuário", admin: bool = False) -> dict:
+        email = f"u{next(_seq)}@teste.dev"
+        if admin:
+            with db_sessionmaker() as s:
+                s.add(models.User(email=email, name=name, password_hash=hash_password("senha-forte"), is_admin=True))
+                s.commit()
+        else:
+            r = client.post("/auth/register", json={"email": email, "name": name, "password": "senha-forte"})
+            assert r.status_code == 201, r.text
+        r = client.post("/auth/login", json={"email": email, "password": "senha-forte"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        return {"Authorization": f"Bearer {body['token']}", "_id": body["user"]["id"], "_email": email}
+
+    return _make
+
+
+def auth(h: dict) -> dict:
+    return {"Authorization": h["Authorization"]}
+
+
+@pytest.fixture
+def owner(make_user):
+    return make_user("Locadora Terra")
+
+
+@pytest.fixture
+def customer(make_user):
+    return make_user("Construtora Cliente")
+
+
+@pytest.fixture
+def admin(make_user):
+    return make_user("Admin", admin=True)

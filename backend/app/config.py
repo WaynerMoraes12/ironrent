@@ -1,0 +1,60 @@
+"""Configuração do Argila. Valores de negócio ficam aqui para poderem ser ajustados."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+@dataclass(frozen=True)
+class SizeTier:
+    name: str
+    max_value_cents: int | None  # None = sem teto
+    fee_bps: int
+
+
+@dataclass
+class Settings:
+    database_url: str = os.environ.get("ARGILA_DATABASE_URL", f"sqlite:///{BASE_DIR / 'argila.db'}")
+    secret_key: str = os.environ.get("ARGILA_SECRET", "dev-inseguro-troque-em-producao-argila-2026")
+    token_ttl_hours: int = 24 * 7
+    media_dir: Path = Path(os.environ.get("ARGILA_MEDIA_DIR", BASE_DIR / "media"))
+    cors_origins: list[str] = field(default_factory=lambda: os.environ.get("ARGILA_CORS", "*").split(","))
+
+    # Margem da plataforma por porte (valor declarado do equipamento).
+    tiers: tuple[SizeTier, ...] = (
+        SizeTier("PEQUENO", 15_000_000, 1600),   # até R$ 150.000
+        SizeTier("MEDIO", 60_000_000, 1850),     # até R$ 600.000
+        SizeTier("GRANDE", None, 2100),          # acima de R$ 600.000
+    )
+
+    pre_reservation_minutes: int = 30
+    default_radius_km: float = 300.0
+    no_show_grace_hours: int = 24
+    max_calendar_days: int = 180
+
+    # Limites de upload (bytes) e extensões aceitas por tipo de mídia.
+    upload_rules: dict = field(
+        default_factory=lambda: {
+            "VIDEO": (200 * 1024 * 1024, {".mp4", ".mov", ".webm", ".m4v"}),
+            "DOCUMENTO": (20 * 1024 * 1024, {".pdf", ".jpg", ".jpeg", ".png"}),
+            "FOTO": (10 * 1024 * 1024, {".jpg", ".jpeg", ".png", ".webp"}),
+        }
+    )
+
+    @property
+    def small_max(self) -> int:
+        return self.tiers[0].max_value_cents  # type: ignore[return-value]
+
+    @property
+    def medium_max(self) -> int:
+        return self.tiers[1].max_value_cents  # type: ignore[return-value]
+
+    def fee_bps_for(self, size: str) -> int:
+        return next(t.fee_bps for t in self.tiers if t.name == size)
+
+
+settings = Settings()
