@@ -36,6 +36,7 @@ class Settings:
     )
 
     pre_reservation_minutes: int = 30
+    max_active_holds_per_customer: int = 3
     default_radius_km: float = 300.0
     no_show_grace_hours: int = 24
     max_calendar_days: int = 180

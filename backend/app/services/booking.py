@@ -6,7 +6,7 @@ import threading
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .. import engine
@@ -30,6 +30,25 @@ def _fail(code: int, message: str) -> HTTPException:
     return HTTPException(code, message)
 
 
+def transition(db: Session, b: Booking, from_statuses: tuple[str, ...], to_status: str, **values) -> None:
+    """Muda o status de forma atômica (UPDATE ... WHERE status IN ...).
+
+    Se outra requisição já mudou o status, nada é alterado e a operação é recusada com 409:
+    isso impede cobrar, reembolsar ou repassar duas vezes.
+    """
+    result = db.execute(
+        update(Booking)
+        .where(Booking.id == b.id, Booking.status.in_(from_statuses))
+        .values(status=to_status, **values)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise _fail(status.HTTP_409_CONFLICT, "O status desta locação mudou. Atualize a página e tente de novo.")
+    db.flush()
+    db.refresh(b)
+
+
 def get_visible(db: Session, booking_id: int, user: User) -> Booking:
     b = db.get(Booking, booking_id)
     if b is None:
@@ -44,6 +63,16 @@ def create(db: Session, data: BookingIn, customer: User, now: datetime) -> Booki
         raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "É preciso aceitar o Termo de Responsabilidade.")
     if data.term_version != TERM_VERSION:
         raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "O Termo de Responsabilidade foi atualizado. Leia e aceite a versão atual.")
+
+    availability.expire_stale(db, now)
+    holds = db.scalar(
+        select(func.count()).select_from(Booking).where(Booking.customer_id == customer.id, Booking.status == "PRE_RESERVADA")
+    )
+    if holds >= settings.max_active_holds_per_customer:
+        raise _fail(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Você já tem {holds} pré-reservas aguardando pagamento. Pague ou cancele alguma antes de reservar outra.",
+        )
 
     with _booking_lock:
         eq = db.scalar(select(Equipment).where(Equipment.id == data.equipment_id).with_for_update())
@@ -67,7 +96,6 @@ def create(db: Session, data: BookingIn, customer: User, now: datetime) -> Booki
         s, e = data.start_date.toordinal(), data.end_date.toordinal()
         if not engine.fits(eq.units, windows, [], s, e, data.units):
             raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "O período escolhido está fora das datas disponibilizadas pelo locador.")
-        availability.expire_stale(db, now)
         if not availability.check(db, eq, data.start_date, data.end_date, data.units, today):
             raise _fail(status.HTTP_409_CONFLICT, "Não há unidades livres em todo o período. Veja o calendário e escolha outras datas.")
 
@@ -99,12 +127,12 @@ def pay(db: Session, b: Booking, user: User, method: str, card_number: str | Non
     if method == "CARTAO" and not (card_number or "").strip():
         raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "Informe o número do cartão.")
 
+    transition(db, b, ("PRE_RESERVADA",), "PAGA", expires_at=None)  # reserva o direito de cobrar uma única vez
     result = get_provider().charge(b.subtotal_cents, method, card_number)  # type: ignore[arg-type]
     if not result.ok:
+        db.rollback()  # volta para PRE_RESERVADA
         raise _fail(status.HTTP_402_PAYMENT_REQUIRED, result.message)
-    b.status = "PAGA"
     b.payment_id = result.id
-    b.expires_at = None
     ledger.record_rental_charge(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
     db.commit()
     return b
@@ -125,11 +153,10 @@ def cancel(db: Session, b: Booking, user: User, now: datetime) -> Booking:
     if not allowed:
         raise _fail(status.HTTP_409_CONFLICT, "Esta locação não pode mais ser cancelada.")
 
-    if b.status == "PAGA":
+    was_paid = b.status == "PAGA"
+    transition(db, b, (b.status,), "CANCELADA", cancelled_by=who, expires_at=None)
+    if was_paid:
         get_provider().refund(b.payment_id or "", b.subtotal_cents)
         ledger.record_refund(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
-    b.status = "CANCELADA"
-    b.cancelled_by = who
-    b.expires_at = None
     db.commit()
     return b
