@@ -8,6 +8,9 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Só para desenvolvimento local. Em produção, ARGILA_SECRET é obrigatório (ver validate_settings).
+DEV_SECRET = "dev-inseguro-troque-em-producao-argila-2026"
+
 
 @dataclass(frozen=True)
 class SizeTier:
@@ -18,8 +21,9 @@ class SizeTier:
 
 @dataclass
 class Settings:
+    env: str = os.environ.get("ARGILA_ENV", "development")
     database_url: str = os.environ.get("ARGILA_DATABASE_URL", f"sqlite:///{BASE_DIR / 'argila.db'}")
-    secret_key: str = os.environ.get("ARGILA_SECRET", "dev-inseguro-troque-em-producao-argila-2026")
+    secret_key: str = os.environ.get("ARGILA_SECRET", DEV_SECRET)
     token_ttl_hours: int = 24 * 7
     media_dir: Path = Path(os.environ.get("ARGILA_MEDIA_DIR", BASE_DIR / "media"))
     cors_origins: list[str] = field(default_factory=lambda: os.environ.get("ARGILA_CORS", "*").split(","))
@@ -57,4 +61,11 @@ class Settings:
         return next(t.fee_bps for t in self.tiers if t.name == size)
 
 
+def validate_settings(cfg: Settings) -> None:
+    """Falha na inicialização se a configuração de produção for insegura."""
+    if cfg.env == "production" and (cfg.secret_key == DEV_SECRET or len(cfg.secret_key) < 32):
+        raise RuntimeError("Defina ARGILA_SECRET com pelo menos 32 caracteres aleatórios em produção.")
+
+
 settings = Settings()
+validate_settings(settings)
