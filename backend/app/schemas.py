@@ -62,6 +62,19 @@ class MediaOut(BaseModel):
     url: str
 
 
+class PhotoOut(BaseModel):
+    id: int
+    url: str  # a versão escolhida pelo locador
+    original_url: str
+    treated_url: str
+    treatment: str  # FUNDO_BRANCO | AJUSTADA
+    use_treated: bool
+
+
+class PhotoChoiceIn(BaseModel):
+    use_treated: bool
+
+
 class WindowIn(BaseModel):
     start_date: date
     end_date: date
@@ -93,6 +106,7 @@ class EquipmentOut(BaseModel):
     size_class: str
     fee_bps: int
     media: list[MediaOut]
+    photos: list[PhotoOut]
     windows: list[WindowOut]
 
 

@@ -85,12 +85,6 @@ def test_new_document_on_approved_goes_to_review_keeping_code(client, owner, adm
     assert body["verification_code"] == eq["verification_code"]
 
 
-def test_new_photo_keeps_approval(client, owner, admin):
-    eq = _approve(client, owner, admin)
-    assert upload(client, owner, eq["id"], kind="FOTO", filename="frente.jpg").status_code == 201
-    assert client.get(f"/equipments/{eq['id']}").json()["status"] == "APROVADO"
-
-
 def test_patch_by_non_owner_forbidden(client, owner, customer):
     eq = create_equipment(client, owner)
     r = client.patch(f"/equipments/{eq['id']}", json={"daily_rate_cents": 1}, headers=auth(customer))

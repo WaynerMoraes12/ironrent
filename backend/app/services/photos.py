@@ -1,0 +1,124 @@
+"""Tratamento honesto das fotos do anúncio.
+
+Pode: trocar o fundo por branco, ajustes globais limitados (níveis/balanço de
+branco do motor), recorte e redimensionamento. Não pode: retocar partes da
+máquina, gerar conteúdo ou mudar a cor dela além do ajuste global. A original
+é sempre guardada; foto ruim demais é recusada com o motivo.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+from dataclasses import dataclass
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from .. import engine
+from ..config import settings
+from .segment import Segmenter
+
+log = logging.getLogger(__name__)
+
+WORK_MAX_SIDE = 1600  # lado maior da foto tratada
+STATS_MAX_SIDE = 800  # escala fixa para medir nitidez de forma comparável
+MAX_PIXELS = 60_000_000  # proteção contra "bombas" de descompressão
+
+
+class PhotoRejected(Exception):
+    """Foto que não dá para tratar sem enganar: o locador precisa refazer."""
+
+
+@dataclass(frozen=True)
+class TreatedPhoto:
+    jpeg: bytes
+    treatment: str  # FUNDO_BRANCO | AJUSTADA
+
+
+def _open(data: bytes) -> Image.Image:
+    try:
+        img = Image.open(io.BytesIO(data))
+        if img.width * img.height > MAX_PIXELS:
+            raise PhotoRejected("Foto grande demais em pixels. Envie a foto da câmera sem montagem.")
+        img = ImageOps.exif_transpose(img)
+        return img.convert("RGB")
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, SyntaxError) as exc:
+        raise PhotoRejected("Não foi possível abrir a imagem. Envie uma foto JPG, PNG ou WEBP.") from exc
+
+
+def _fit(img: Image.Image, max_side: int) -> Image.Image:
+    if max(img.size) <= max_side:
+        return img
+    out = img.copy()
+    out.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    return out
+
+
+def _check_quality(img: Image.Image) -> None:
+    if min(img.size) < settings.photo_min_side:
+        raise PhotoRejected(
+            f"Foto pequena demais: o lado menor precisa de pelo menos {settings.photo_min_side} px. "
+            "Envie a foto original da câmera."
+        )
+    probe = _fit(img, STATS_MAX_SIDE)
+    mean, sharpness = engine.image_stats(probe.tobytes(), probe.width, probe.height)
+    if mean < settings.photo_min_luma:
+        raise PhotoRejected("Foto escura demais para mostrar a máquina. Fotografe de dia ou com mais luz.")
+    if mean > settings.photo_max_luma:
+        raise PhotoRejected("Foto clara demais (estourada). Evite sol direto na lente e fotografe de novo.")
+    if sharpness < settings.photo_min_sharpness:
+        raise PhotoRejected("Foto borrada. Apoie o celular, espere o foco e fotografe de novo.")
+
+
+def _mask(segmenter: Segmenter | None, img: Image.Image) -> Image.Image | None:
+    if segmenter is None:
+        return None
+    try:
+        mask = segmenter(img)
+    except Exception:  # noqa: BLE001 - recorte é melhoria; sem ele a foto ainda sai ajustada
+        log.exception("falha no recorte; foto segue só com ajustes")
+        return None
+    mask = mask.convert("L")
+    return mask if mask.size == img.size else mask.resize(img.size, Image.Resampling.BILINEAR)
+
+
+# Alfa < 64 vira fundo; ≥ 192 vira máquina; entre os dois, transição suave.
+# Tira a "névoa" de restos do fundo sem mexer nos pixels da máquina.
+_HARDEN = [0 if a < 64 else 255 if a >= 192 else (a - 64) * 255 // 128 for a in range(256)]
+
+
+def _on_white(adjusted: Image.Image, mask: Image.Image) -> Image.Image | None:
+    w, h = adjusted.size
+    cov, unc, x0, y0, x1, y1 = engine.mask_stats(mask.tobytes(), w, h)
+    if x0 < 0 or not (settings.photo_min_coverage_bps <= cov <= settings.photo_max_coverage_bps):
+        return None
+    if unc > settings.photo_max_uncertain_bps:
+        return None
+    flat = engine.composite_white(adjusted.tobytes(), mask.point(_HARDEN).tobytes(), w, h)
+    composed = Image.frombytes("RGB", (w, h), flat).crop((x0, y0, x1 + 1, y1 + 1))
+    # Máquina inteira, sem redimensionar, centralizada numa tela branca 4:3 com margem.
+    bw, bh = composed.size
+    margin = max(bw, bh) * 8 // 100
+    cw = max(bw + 2 * margin, (bh + 2 * margin) * 4 // 3)
+    cw += (4 - cw % 4) % 4
+    ch = cw * 3 // 4
+    canvas = Image.new("RGB", (cw, ch), (255, 255, 255))
+    canvas.paste(composed, ((cw - bw) // 2, (ch - bh) // 2))
+    return canvas
+
+
+def treat_photo(data: bytes, segmenter: Segmenter | None) -> TreatedPhoto:
+    """Valida e trata a foto. Lança ``PhotoRejected`` com o motivo para o locador."""
+    img = _open(data)
+    _check_quality(img)
+    work = _fit(img, WORK_MAX_SIDE)
+    adjusted = Image.frombytes(
+        "RGB", work.size, engine.honest_adjust(work.tobytes(), work.width, work.height)
+    )
+    mask = _mask(segmenter, work)
+    result = _on_white(adjusted, mask) if mask is not None else None
+    treatment = "FUNDO_BRANCO" if result is not None else "AJUSTADA"
+    buf = io.BytesIO()
+    # 4:4:4: sem subamostragem de cor, a borda da máquina não "vaza" no branco
+    (result or adjusted).save(buf, "JPEG", quality=88, optimize=True, subsampling=0)
+    return TreatedPhoto(jpeg=buf.getvalue(), treatment=treatment)

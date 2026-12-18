@@ -21,6 +21,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.28,<1"]
+# Recorte da máquina (fundo branco). Sem isto, as fotos saem só com ajustes globais.
+recorte = ["rembg[cpu]>=2.0.60"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

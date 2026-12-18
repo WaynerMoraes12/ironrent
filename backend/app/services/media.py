@@ -45,5 +45,18 @@ def save_upload(file: UploadFile, kind: str) -> str:
     return name
 
 
+def write_media(data: bytes, ext: str) -> str:
+    """Grava bytes gerados pelo servidor (ex.: foto tratada) com nome aleatório."""
+    settings.media_dir.mkdir(parents=True, exist_ok=True)
+    name = f"{uuid.uuid4().hex}{ext}"
+    (settings.media_dir / name).write_bytes(data)
+    return name
+
+
+def delete_media(name: str) -> None:
+    # nomes vêm do banco (uuid + extensão), nunca do usuário
+    (settings.media_dir / Path(name).name).unlink(missing_ok=True)
+
+
 def media_url(name: str) -> str:
     return f"/media/{name}"

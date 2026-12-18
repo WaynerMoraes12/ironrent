@@ -16,8 +16,9 @@ namespace argila {
 std::tuple<double, double> image_stats(const std::string& rgb, std::int64_t width,
                                        std::int64_t height);
 
-// Níveis por canal: corte de 0,5% em cada ponta, preto ≤ 24 e branco ≥ 206
-// (ganho máximo ≈ 1,40). A mesma curva vale para a imagem inteira.
+// Níveis globais (a mesma curva para a imagem inteira), com corte de 0,5% em
+// cada ponta do histograma: preto ≤ 24; exposição com ganho ≤ 255/96 ≈ 2,66;
+// balanço de branco limitado (branco de cada canal ≥ 85% do canal mais alto).
 std::string honest_adjust(const std::string& rgb, std::int64_t width, std::int64_t height);
 
 // (cobertura de alfa ≥ 128 em bps, borda incerta 32 ≤ alfa < 224 sobre alfa ≥ 32

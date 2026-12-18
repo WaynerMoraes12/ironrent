@@ -1,14 +1,17 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..deps import current_user, get_db, optional_user
-from ..models import Equipment, EquipmentMedia, User
-from ..presenters import equipment_out
-from ..schemas import EquipmentIn, EquipmentOut, EquipmentPatch, MediaOut
-from ..services.media import media_url, save_upload
+from ..models import Equipment, EquipmentMedia, EquipmentPhoto, User
+from ..presenters import equipment_out, photo_out
+from ..schemas import EquipmentIn, EquipmentOut, EquipmentPatch, MediaOut, PhotoChoiceIn, PhotoOut
+from ..services.media import delete_media, media_url, save_upload, write_media
+from ..services.photos import PhotoRejected, treat_photo
+from ..services.segment import Segmenter, get_segmenter
 from ..services.verification import new_verification_code
 from ..text import normalize
 
@@ -84,6 +87,10 @@ def upload_media(
 ):
     eq = get_owned(db, eq_id, user)
     kind = kind.upper()
+    if kind == "FOTO":
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Fotos do anúncio vão pela área de fotos (/equipments/{id}/photos)."
+        )
     name = save_upload(file, kind)
     media = EquipmentMedia(equipment_id=eq.id, kind=kind, original_name=file.filename or name, path=name)
     db.add(media)
@@ -96,13 +103,74 @@ def upload_media(
     return MediaOut(id=media.id, kind=media.kind, original_name=media.original_name, url=media_url(media.path))
 
 
+# ---------- Fotos do anúncio ----------
+
+
+def _owned_photo(db: Session, eq: Equipment, photo_id: int) -> EquipmentPhoto:
+    photo = db.get(EquipmentPhoto, photo_id)
+    if photo is None or photo.equipment_id != eq.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Foto não encontrada.")
+    return photo
+
+
+@router.post("/{eq_id}/photos", response_model=PhotoOut, status_code=status.HTTP_201_CREATED)
+def upload_photo(
+    eq_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    segmenter: Segmenter | None = Depends(get_segmenter),
+):
+    """Guarda a original e gera a tratada. Fotos não devolvem o anúncio para análise."""
+    eq = get_owned(db, eq_id, user)
+    if len(eq.photos) >= settings.max_photos:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"Limite de {settings.max_photos} fotos por anúncio. Remova uma para enviar outra."
+        )
+    original = save_upload(file, "FOTO")
+    try:
+        treated = treat_photo((settings.media_dir / original).read_bytes(), segmenter)
+    except PhotoRejected as exc:
+        delete_media(original)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    photo = EquipmentPhoto(
+        equipment_id=eq.id,
+        original_path=original,
+        treated_path=write_media(treated.jpeg, ".jpg"),
+        treatment=treated.treatment,
+    )
+    db.add(photo)
+    db.commit()
+    return photo_out(photo)
+
+
+@router.patch("/{eq_id}/photos/{photo_id}", response_model=PhotoOut)
+def choose_photo_version(
+    eq_id: int, photo_id: int, data: PhotoChoiceIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
+    photo = _owned_photo(db, get_owned(db, eq_id, user), photo_id)
+    photo.use_treated = data.use_treated
+    db.commit()
+    return photo_out(photo)
+
+
+@router.delete("/{eq_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_photo(eq_id: int, photo_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    photo = _owned_photo(db, get_owned(db, eq_id, user), photo_id)
+    paths = (photo.original_path, photo.treated_path)
+    db.delete(photo)
+    db.commit()
+    for name in paths:
+        delete_media(name)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 # ---------- Disponibilidade ----------
 from datetime import date as _date  # noqa: E402
 from datetime import datetime as _datetime  # noqa: E402
 
-from fastapi import Query, Response  # noqa: E402
+from fastapi import Query  # noqa: E402
 
-from ..config import settings  # noqa: E402
 from ..deps import get_now  # noqa: E402
 from ..models import AvailabilityWindow, Booking  # noqa: E402
 from ..schemas import CalendarDay, WindowIn  # noqa: E402

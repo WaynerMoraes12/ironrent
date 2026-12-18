@@ -35,13 +35,20 @@ def lut(v: int, lo: int, hi: int) -> int:
     return 0 if v < lo else min(255, ((v - lo) * 255 + (hi - lo) // 2) // (hi - lo))
 
 
-def test_honest_adjust_stretches_dull_image_within_limits():
-    # valores 60..180: lo=min(60,24)=24, hi=max(180,206)=206 → ganho limitado a 255/182
+def test_honest_adjust_stretches_dull_gray_image_and_keeps_it_gray():
+    # 60..180: preto vai até no máx. 24 (lo=24); branco do canal mais alto (180) vira 255
     px = [(v, v, v) for v in range(60, 181)]
     out = engine.honest_adjust(rgb(px), len(px), 1)
-    assert list(out[0::3]) == [lut(v, 24, 206) for v in range(60, 181)]
-    assert out[0::3] == out[1::3] == out[2::3]
-    assert max(out) < 255  # não estica até o branco: o limite segura
+    assert list(out[0::3]) == [lut(v, 24, 180) for v in range(60, 181)]
+    assert out[0::3] == out[1::3] == out[2::3]  # cinza continua cinza
+
+
+def test_honest_adjust_exposure_gain_is_limited():
+    # tudo em 10..60: o branco fica a pelo menos 96 níveis do preto → ganho máx. 255/96 ≈ 2,66
+    px = [(v, v, v) for v in range(10, 61)]
+    out = engine.honest_adjust(rgb(px), len(px), 1)
+    assert list(out[0::3]) == [lut(v, 10, 106) for v in range(10, 61)]
+    assert max(out) < 255
 
 
 def test_honest_adjust_keeps_full_range_image_unchanged():
@@ -50,20 +57,29 @@ def test_honest_adjust_keeps_full_range_image_unchanged():
     assert out == rgb(px)
 
 
-def test_honest_adjust_is_per_channel():
-    # R e G ocupam 100..150 (esticam até o limite); B ocupa 0..255 (quase intacto)
+def test_honest_adjust_white_balance_is_per_channel_but_limited():
+    # R e G ocupam 100..150, B ocupa 0..255: topo comum = 254 (B);
+    # R/G não podem ficar abaixo de 85% do topo → hi = 215 (correção de cor limitada)
     px = [(100 + i % 51, 100 + i % 51, i) for i in range(256)]
     out = engine.honest_adjust(rgb(px), 256, 1)
-    assert list(out[0::3]) == [lut(100 + i % 51, 24, 206) for i in range(256)]
+    assert list(out[0::3]) == [lut(100 + i % 51, 24, 215) for i in range(256)]
     # B: n=256, corte=1 → lo=1, hi=254
     assert list(out[2::3]) == [lut(i, 1, 254) for i in range(256)]
+
+
+def test_honest_adjust_does_not_change_machine_color():
+    # foto toda amarela: o balanço de branco limitado não "neutraliza" o amarelo
+    out = engine.honest_adjust(rgb([(230, 190, 40)] * 1000), 1000, 1)
+    r, g, b = out[0], out[1], out[2]
+    assert (r, g, b) == (255, lut(190, 24, 195), lut(40, 24, 195))
+    assert r > g > 200 > 60 > b  # continua amarelo
 
 
 def test_honest_adjust_ignores_isolated_outliers():
     # 1000 pixels em 80..120 e 2 pixels extremos: os extremos ficam fora do percentil
     px = [(80 + i % 41,) * 3 for i in range(1000)] + [(0, 0, 0), (255, 255, 255)]
     out = engine.honest_adjust(rgb(px), len(px), 1)
-    assert out[0] == lut(80, 24, 206)
+    assert out[0] == lut(80, 24, 120)
 
 
 def test_mask_stats_coverage_uncertainty_and_bbox():

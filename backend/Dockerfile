@@ -13,9 +13,12 @@ WORKDIR /srv
 COPY engine/ engine/
 RUN pip install ./engine
 
-# 2) API
+# 2) API, com o recorte de fundo (rembg). O modelo (~180 MB) é baixado no build
+#    para a primeira foto não esperar o download.
+ENV U2NET_HOME=/srv/models
 COPY backend/ backend/
-RUN pip install ./backend
+RUN pip install "./backend[recorte]" \
+ && python -c "from rembg import new_session; new_session('isnet-general-use')"
 
 WORKDIR /srv/backend
 ENV ARGILA_DATABASE_URL=sqlite:////data/argila.db ARGILA_MEDIA_DIR=/data/media

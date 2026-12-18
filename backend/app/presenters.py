@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
-from .models import Equipment
-from .schemas import EquipmentOut, MediaOut, WindowOut
+from .models import Equipment, EquipmentPhoto
+from .schemas import EquipmentOut, MediaOut, PhotoOut, WindowOut
 from .services.media import media_url
 from .services.verification import classify
+
+
+def photo_out(p: EquipmentPhoto) -> PhotoOut:
+    original, treated = media_url(p.original_path), media_url(p.treated_path)
+    return PhotoOut(
+        id=p.id,
+        url=treated if p.use_treated else original,
+        original_url=original,
+        treated_url=treated,
+        treatment=p.treatment,
+        use_treated=p.use_treated,
+    )
 
 
 def equipment_out(eq: Equipment, reveal_private: bool) -> EquipmentOut:
@@ -34,6 +46,7 @@ def equipment_out(eq: Equipment, reveal_private: bool) -> EquipmentOut:
             # documentos são privados (dono e admin); vídeo e fotos são públicos
             if reveal_private or m.kind != "DOCUMENTO"
         ],
+        photos=[photo_out(p) for p in eq.photos],
         windows=[WindowOut.model_validate(w) for w in eq.windows],
     )
 

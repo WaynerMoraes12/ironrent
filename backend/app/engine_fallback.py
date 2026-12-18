@@ -119,8 +119,9 @@ def fits(
 import numpy as _np  # noqa: E402
 
 PERCENTILE_BPS = 50  # corte de 0,5% em cada ponta do histograma
-MAX_LO = 24  # o preto nunca sobe acima disto...
-MIN_HI = 206  # ...nem o branco desce abaixo disto: ganho máximo 255/182 ≈ 1,40
+MAX_LO = 24  # o ponto de preto nunca sobe acima disto
+MIN_SPAN = 96  # branco a ≥ 96 níveis do preto: ganho de exposição máx. 255/96 ≈ 2,66
+WB_FLOOR_PCT = 85  # balanço de branco: nenhum canal corrigido mais que 15% em relação ao mais alto
 ALPHA_SOLID = 128
 ALPHA_FAINT = 32
 ALPHA_SURE = 224
@@ -149,7 +150,7 @@ def image_stats(rgb: bytes, width: int, height: int) -> tuple[float, float]:
     return mean, ss / m - (s / m) ** 2
 
 
-def _levels(hist: list[int], n: int) -> tuple[int, int]:
+def _percentiles(hist: list[int], n: int) -> tuple[int, int]:
     cut = n * PERCENTILE_BPS // BPS_DENOMINATOR
     lo, acc = 255, 0
     for v in range(256):
@@ -163,7 +164,7 @@ def _levels(hist: list[int], n: int) -> tuple[int, int]:
         if acc > cut:
             hi = v
             break
-    return min(lo, MAX_LO), max(hi, MIN_HI)
+    return lo, hi
 
 
 def _lut(lo: int, hi: int) -> list[int]:
@@ -172,14 +173,19 @@ def _lut(lo: int, hi: int) -> list[int]:
 
 
 def honest_adjust(rgb: bytes, width: int, height: int) -> bytes:
-    """Níveis por canal com corte de 0,5% e ganho limitado. Global: mesma curva para a imagem toda."""
+    """Níveis globais: exposição (ganho ≤ 2,66) e balanço de branco limitado a 15% por canal.
+
+    Corte de 0,5% em cada ponta do histograma. A mesma curva vale para a imagem inteira.
+    """
     n = _check(rgb, width, height, 3)
     a = _np.frombuffer(rgb, dtype=_np.uint8).reshape(n, 3)
+    levels = [_percentiles(_np.bincount(a[:, c], minlength=256).tolist(), n) for c in range(3)]
+    top = max(hi for _, hi in levels)
     out = _np.empty_like(a)
-    for c in range(3):
-        hist = _np.bincount(a[:, c], minlength=256).tolist()
-        lut = _np.array(_lut(*_levels(hist, n)), dtype=_np.uint8)
-        out[:, c] = lut[a[:, c]]
+    for c, (lo, hi) in enumerate(levels):
+        lo = min(lo, MAX_LO)
+        hi = max(hi, top * WB_FLOOR_PCT // 100, lo + MIN_SPAN)
+        out[:, c] = _np.array(_lut(lo, hi), dtype=_np.uint8)[a[:, c]]
     return out.tobytes()
 
 

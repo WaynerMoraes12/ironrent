@@ -61,9 +61,17 @@ int main() {
         std::string dull;
         for (int v = 60; v <= 180; ++v) dull.append(3, static_cast<char>(v));
         auto adj = honest_adjust(dull, 121, 1);
-        // v=60 → ((60-24)*255 + 91) / 182 = 50 ; v=180 → 219
-        CHECK(static_cast<unsigned char>(adj[0]) == 50);
-        CHECK(static_cast<unsigned char>(adj[3 * 120]) == 219);
+        // lo=24, hi=180: v=60 → ((60-24)*255 + 78) / 156 = 59 ; v=180 → 255
+        CHECK(static_cast<unsigned char>(adj[0]) == 59);
+        CHECK(static_cast<unsigned char>(adj[3 * 120]) == 255);
+
+        std::string yellow;
+        for (int i = 0; i < 1000; ++i) yellow += std::string({static_cast<char>(230), static_cast<char>(190), 40});
+        auto y = honest_adjust(yellow, 1000, 1);
+        // balanço de branco limitado: B não sobe, a máquina amarela continua amarela
+        CHECK(static_cast<unsigned char>(y[0]) == 255);
+        CHECK(static_cast<unsigned char>(y[1]) == 248);
+        CHECK(static_cast<unsigned char>(y[2]) == 24);
 
         std::string alpha(100, '\0');
         for (int y = 2; y < 6; ++y)

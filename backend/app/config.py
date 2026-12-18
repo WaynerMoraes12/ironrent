@@ -41,6 +41,16 @@ class Settings:
     no_show_grace_hours: int = 24
     max_calendar_days: int = 180
 
+    # Fotos do anúncio: limites e critérios de qualidade/recorte.
+    max_photos: int = 8
+    photo_min_side: int = 480  # px no lado menor
+    photo_min_luma: float = 35.0  # luma média (0–255) abaixo disto = escura demais
+    photo_max_luma: float = 235.0  # acima disto = estourada
+    photo_min_sharpness: float = 12.0  # variância do Laplaciano a 800 px
+    photo_min_coverage_bps: int = 300  # máquina ocupa ao menos 3% da foto...
+    photo_max_coverage_bps: int = 9200  # ...e no máximo 92% (senão o recorte não achou o fundo)
+    photo_max_uncertain_bps: int = 3500  # borda incerta acima de 35% = recorte duvidoso
+
     # Limites de upload (bytes) e extensões aceitas por tipo de mídia.
     upload_rules: dict = field(
         default_factory=lambda: {

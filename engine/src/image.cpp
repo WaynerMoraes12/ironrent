@@ -10,8 +10,9 @@ namespace {
 
 constexpr std::int64_t kBps = 10000;
 constexpr std::int64_t kPercentileBps = 50;
-constexpr int kMaxLo = 24;
-constexpr int kMinHi = 206;
+constexpr int kMaxLo = 24;      // ponto de preto nunca acima disto
+constexpr int kMinSpan = 96;    // ganho de exposição máx. 255/96 ≈ 2,66
+constexpr int kWbFloorPct = 85; // balanço de branco: no máx. 15% de correção por canal
 constexpr int kAlphaSolid = 128;
 constexpr int kAlphaFaint = 32;
 constexpr int kAlphaSure = 224;
@@ -24,7 +25,7 @@ std::int64_t check(const std::string& buf, std::int64_t w, std::int64_t h, std::
 
 inline int px(const std::string& s, std::int64_t i) { return static_cast<unsigned char>(s[i]); }
 
-std::pair<int, int> levels(const std::array<std::int64_t, 256>& hist, std::int64_t n) {
+std::pair<int, int> percentiles(const std::array<std::int64_t, 256>& hist, std::int64_t n) {
     const std::int64_t cut = n * kPercentileBps / kBps;
     int lo = 255, hi = 0;
     std::int64_t acc = 0;
@@ -37,7 +38,7 @@ std::pair<int, int> levels(const std::array<std::int64_t, 256>& hist, std::int64
         acc += hist[v];
         if (acc > cut) { hi = v; break; }
     }
-    return {std::min(lo, kMaxLo), std::max(hi, kMinHi)};
+    return {lo, hi};
 }
 
 }  // namespace
@@ -68,11 +69,18 @@ std::tuple<double, double> image_stats(const std::string& rgb, std::int64_t w, s
 
 std::string honest_adjust(const std::string& rgb, std::int64_t w, std::int64_t h) {
     const std::int64_t n = check(rgb, w, h, 3);
-    std::string out(rgb.size(), '\0');
+    std::array<std::pair<int, int>, 3> lv{};
+    int top = 0;
     for (int c = 0; c < 3; ++c) {
         std::array<std::int64_t, 256> hist{};
         for (std::int64_t i = 0; i < n; ++i) ++hist[px(rgb, 3 * i + c)];
-        const auto [lo, hi] = levels(hist, n);
+        lv[c] = percentiles(hist, n);
+        top = std::max(top, lv[c].second);
+    }
+    std::string out(rgb.size(), '\0');
+    for (int c = 0; c < 3; ++c) {
+        const int lo = std::min(lv[c].first, kMaxLo);
+        const int hi = std::max({lv[c].second, top * kWbFloorPct / 100, lo + kMinSpan});
         const int span = hi - lo;
         std::array<unsigned char, 256> lut{};
         for (int v = 0; v < 256; ++v)

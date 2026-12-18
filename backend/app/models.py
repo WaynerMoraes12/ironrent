@@ -39,6 +39,9 @@ class Equipment(Base):
 
     owner: Mapped[User] = relationship()
     media: Mapped[list[EquipmentMedia]] = relationship(back_populates="equipment", cascade="all, delete-orphan")
+    photos: Mapped[list[EquipmentPhoto]] = relationship(
+        back_populates="equipment", cascade="all, delete-orphan", order_by="EquipmentPhoto.id"
+    )
     windows: Mapped[list[AvailabilityWindow]] = relationship(
         back_populates="equipment", cascade="all, delete-orphan", order_by="AvailabilityWindow.start_date"
     )
@@ -53,6 +56,20 @@ class EquipmentMedia(Base):
     path: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     equipment: Mapped[Equipment] = relationship(back_populates="media")
+
+
+class EquipmentPhoto(Base):
+    """Foto do anúncio: original guardada e versão tratada (fundo branco ou só ajustada)."""
+
+    __tablename__ = "equipment_photos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipments.id"), index=True)
+    original_path: Mapped[str] = mapped_column(String(255))
+    treated_path: Mapped[str] = mapped_column(String(255))
+    treatment: Mapped[str] = mapped_column(String(16))  # FUNDO_BRANCO | AJUSTADA
+    use_treated: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    equipment: Mapped[Equipment] = relationship(back_populates="photos")
 
 
 class AvailabilityWindow(Base):
