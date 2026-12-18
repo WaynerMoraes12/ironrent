@@ -38,3 +38,11 @@ def require_admin(user: User = Depends(current_user)) -> User:
     if not user.is_admin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Acesso restrito à administração.")
     return user
+
+
+def optional_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: Session = Depends(get_db),
+) -> User | None:
+    user_id = decode_token(creds.credentials) if creds else None
+    return db.get(User, user_id) if user_id is not None else None

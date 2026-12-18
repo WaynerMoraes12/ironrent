@@ -9,10 +9,18 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import deps, models
+from argon2 import PasswordHasher
+
+from app import deps, models, security
 from app.config import settings
 from app.main import create_app
 from app.security import hash_password
+
+
+@pytest.fixture(autouse=True)
+def fast_hashing(monkeypatch):
+    # argon2 com custo mínimo só nos testes (produção usa os padrões seguros)
+    monkeypatch.setattr(security, "_hasher", PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1))
 
 
 class Clock:

@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import models
-from .api import auth, health
+from .api import admin, auth, equipments, health, meta
 from .config import settings
 from .db import engine
 
@@ -26,7 +26,7 @@ def create_app(create_tables: bool = True) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for r in (health.router, auth.router):
+    for r in (health.router, auth.router, meta.router, equipments.router, admin.router):
         app.include_router(r)
 
     settings.media_dir.mkdir(parents=True, exist_ok=True)

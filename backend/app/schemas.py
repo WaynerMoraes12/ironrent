@@ -25,3 +25,76 @@ class LoginIn(BaseModel):
 class TokenOut(BaseModel):
     token: str
     user: UserOut
+
+
+# ---------- Equipamentos ----------
+from datetime import date  # noqa: E402
+
+
+class EquipmentIn(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    category: str = Field(min_length=2, max_length=80)
+    description: str = Field(default="", max_length=4000)
+    declared_value_cents: int = Field(gt=0, le=10**12)
+    daily_rate_cents: int = Field(gt=0, le=10**10)
+    units: int = Field(ge=1, le=100)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    city: str = Field(min_length=2, max_length=120)
+
+
+class EquipmentPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    category: str | None = Field(default=None, min_length=2, max_length=80)
+    description: str | None = Field(default=None, max_length=4000)
+    declared_value_cents: int | None = Field(default=None, gt=0, le=10**12)
+    daily_rate_cents: int | None = Field(default=None, gt=0, le=10**10)
+    units: int | None = Field(default=None, ge=1, le=100)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    city: str | None = Field(default=None, min_length=2, max_length=120)
+
+
+class MediaOut(BaseModel):
+    id: int
+    kind: str
+    original_name: str
+    url: str
+
+
+class WindowIn(BaseModel):
+    start_date: date
+    end_date: date
+
+
+class WindowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    start_date: date
+    end_date: date
+
+
+class EquipmentOut(BaseModel):
+    id: int
+    owner_id: int
+    owner_name: str
+    name: str
+    category: str
+    description: str
+    declared_value_cents: int
+    daily_rate_cents: int
+    units: int
+    lat: float
+    lon: float
+    city: str
+    status: str
+    rejection_reason: str | None
+    verification_code: str | None
+    size_class: str
+    fee_bps: int
+    media: list[MediaOut]
+    windows: list[WindowOut]
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
