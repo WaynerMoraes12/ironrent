@@ -94,3 +94,73 @@ def upload_media(
         eq.rejection_reason = None
     db.commit()
     return MediaOut(id=media.id, kind=media.kind, original_name=media.original_name, url=media_url(media.path))
+
+
+# ---------- Disponibilidade ----------
+from datetime import date as _date  # noqa: E402
+from datetime import datetime as _datetime  # noqa: E402
+
+from fastapi import Query, Response  # noqa: E402
+
+from ..config import settings  # noqa: E402
+from ..deps import get_now  # noqa: E402
+from ..models import AvailabilityWindow, Booking  # noqa: E402
+from ..schemas import CalendarDay, WindowIn  # noqa: E402
+from ..services import availability  # noqa: E402
+from ..timeutil import today_br  # noqa: E402
+
+
+@router.post("/{eq_id}/windows", response_model=EquipmentOut, status_code=status.HTTP_201_CREATED)
+def add_window(
+    eq_id: int, data: WindowIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: _datetime = Depends(get_now)
+):
+    eq = get_owned(db, eq_id, user)
+    if data.end_date < data.start_date:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A data final deve ser igual ou posterior à inicial.")
+    if data.end_date < today_br(now):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "O período já passou.")
+    if (data.end_date - data.start_date).days > 730:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Cadastre períodos de até 2 anos.")
+    db.add(AvailabilityWindow(equipment_id=eq.id, start_date=data.start_date, end_date=data.end_date))
+    db.commit()
+    db.refresh(eq)
+    return equipment_out(eq, reveal_private=True)
+
+
+@router.delete("/{eq_id}/windows/{window_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_window(eq_id: int, window_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    eq = get_owned(db, eq_id, user)
+    window = db.get(AvailabilityWindow, window_id)
+    if window is None or window.equipment_id != eq.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Período não encontrado.")
+    clash = db.scalar(
+        select(Booking.id).where(
+            Booking.equipment_id == eq.id,
+            Booking.status.in_(availability.ACTIVE_STATUSES),
+            Booking.start_date <= window.end_date,
+            Booking.end_date >= window.start_date,
+        )
+    )
+    if clash is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Há locações ativas neste período. Cancele-as antes de removê-lo.")
+    db.delete(window)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{eq_id}/calendar", response_model=list[CalendarDay])
+def calendar(
+    eq_id: int,
+    start: _date = Query(alias="from"),
+    end: _date = Query(alias="to"),
+    user: User | None = Depends(optional_user),
+    db: Session = Depends(get_db),
+    now: _datetime = Depends(get_now),
+):
+    eq = get_equipment(eq_id, user, db)  # mesma regra de visibilidade
+    eq = db.get(Equipment, eq.id)
+    if end < start or (end - start).days >= settings.max_calendar_days:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Intervalo inválido (máximo {settings.max_calendar_days} dias).")
+    availability.expire_stale(db, now)
+    free = availability.free_units(db, eq, start, end, today_br(now))
+    return [CalendarDay(date=_date.fromordinal(start.toordinal() + i), free_units=n) for i, n in enumerate(free)]

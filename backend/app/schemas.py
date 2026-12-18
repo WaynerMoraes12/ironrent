@@ -98,3 +98,13 @@ class EquipmentOut(BaseModel):
 
 class RejectIn(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
+
+
+class CalendarDay(BaseModel):
+    date: date
+    free_units: int
+
+
+class SearchResult(EquipmentOut):
+    distance_km: float | None
+    free_units_in_range: int | None
