@@ -36,3 +36,51 @@ def equipment_out(eq: Equipment, reveal_private: bool) -> EquipmentOut:
         ],
         windows=[WindowOut.model_validate(w) for w in eq.windows],
     )
+
+
+from .models import Booking  # noqa: E402
+from .schemas import BookingOut, DamageItemOut  # noqa: E402
+
+
+def booking_out(b: Booking) -> BookingOut:
+    eq = b.equipment
+    return BookingOut(
+        id=b.id,
+        equipment_id=eq.id,
+        equipment_name=eq.name,
+        equipment_city=eq.city,
+        owner_id=eq.owner_id,
+        owner_name=eq.owner.name,
+        customer_id=b.customer_id,
+        customer_name=b.customer.name,
+        start_date=b.start_date,
+        end_date=b.end_date,
+        days=(b.end_date - b.start_date).days + 1,
+        units=b.units,
+        status=b.status,
+        daily_rate_cents=b.daily_rate_cents,
+        declared_value_cents=b.declared_value_cents,
+        size_class=b.size_class,
+        fee_bps=b.fee_bps,
+        subtotal_cents=b.subtotal_cents,
+        fee_cents=b.fee_cents,
+        payout_cents=b.payout_cents,
+        term_version=b.term_version,
+        term_accepted_at=b.term_accepted_at,
+        expires_at=b.expires_at,
+        started_at=b.started_at,
+        returned_date=b.returned_date,
+        extra_days=b.extra_days,
+        cancelled_by=b.cancelled_by,
+        damage_status=b.damage_status,
+        damage_amount_cents=b.damage_amount_cents,
+        dispute_reason=b.dispute_reason,
+        damage_items=[
+            DamageItemOut(
+                unit_index=d.unit_index, pct_bps=d.pct_bps, description=d.description,
+                photo_url=media_url(d.photo_path) if d.photo_path else None,
+            )
+            for d in b.damage_items
+        ],
+        created_at=b.created_at,
+    )

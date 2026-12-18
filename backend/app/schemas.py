@@ -108,3 +108,70 @@ class CalendarDay(BaseModel):
 class SearchResult(EquipmentOut):
     distance_km: float | None
     free_units_in_range: int | None
+
+
+# ---------- Locações ----------
+from datetime import datetime  # noqa: E402
+from typing import Literal  # noqa: E402
+
+
+class BookingIn(BaseModel):
+    equipment_id: int
+    start_date: date
+    end_date: date
+    units: int = Field(ge=1, le=100)
+    accept_terms: bool
+    term_version: str
+
+
+class PayIn(BaseModel):
+    method: Literal["PIX", "CARTAO"]
+    card_number: str | None = Field(default=None, max_length=25)
+
+
+class DamageItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    unit_index: int
+    pct_bps: int
+    description: str
+    photo_url: str | None = None
+
+
+class BookingOut(BaseModel):
+    id: int
+    equipment_id: int
+    equipment_name: str
+    equipment_city: str
+    owner_id: int
+    owner_name: str
+    customer_id: int
+    customer_name: str
+    start_date: date
+    end_date: date
+    days: int
+    units: int
+    status: str
+    daily_rate_cents: int
+    declared_value_cents: int
+    size_class: str
+    fee_bps: int
+    subtotal_cents: int
+    fee_cents: int
+    payout_cents: int
+    term_version: str
+    term_accepted_at: datetime
+    expires_at: datetime | None
+    started_at: datetime | None
+    returned_date: date | None
+    extra_days: int
+    cancelled_by: str | None
+    damage_status: str
+    damage_amount_cents: int
+    dispute_reason: str | None
+    damage_items: list[DamageItemOut]
+    created_at: datetime
+
+
+class BalanceOut(BaseModel):
+    pending_cents: int
+    available_cents: int

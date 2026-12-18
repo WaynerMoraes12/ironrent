@@ -1,0 +1,52 @@
+"""Extrato: todo movimento de dinheiro (simulado) vira lançamentos que somam zero por operação.
+
+Convenção de sinal: positivo = valor a favor da parte; user_id None = plataforma.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from ..models import Booking, LedgerEntry
+
+
+def _add(db: Session, booking: Booking, user_id: int | None, kind: str, amount: int, available: bool = True) -> None:
+    db.add(LedgerEntry(booking_id=booking.id, user_id=user_id, kind=kind, amount_cents=amount, available=available))
+
+
+def record_rental_charge(db: Session, booking: Booking, subtotal: int, fee: int, payout: int, owner_id: int, available: bool = False) -> None:
+    """Cobrança do cliente, taxa da plataforma e repasse (retido até a conclusão)."""
+    _add(db, booking, booking.customer_id, "CHARGE", -subtotal)
+    _add(db, booking, None, "FEE", fee)
+    _add(db, booking, owner_id, "PAYOUT", payout, available=available)
+
+
+def record_refund(db: Session, booking: Booking, subtotal: int, fee: int, payout: int, owner_id: int) -> None:
+    _add(db, booking, booking.customer_id, "REFUND", subtotal)
+    _add(db, booking, None, "FEE", -fee)
+    _add(db, booking, owner_id, "PAYOUT", -payout, available=False)
+
+
+def record_damage(db: Session, booking: Booking, amount: int, owner_id: int) -> None:
+    """Dano vai 100% ao locador, sem taxa da plataforma."""
+    _add(db, booking, booking.customer_id, "DAMAGE_CHARGE", -amount)
+    _add(db, booking, owner_id, "DAMAGE_CREDIT", amount)
+
+
+def release_payouts(db: Session, booking: Booking) -> None:
+    db.execute(
+        update(LedgerEntry)
+        .where(LedgerEntry.booking_id == booking.id, LedgerEntry.kind == "PAYOUT")
+        .values(available=True)
+    )
+
+
+def balance(db: Session, user_id: int) -> dict:
+    def total(*conds) -> int:
+        return int(db.scalar(select(func.coalesce(func.sum(LedgerEntry.amount_cents), 0)).where(LedgerEntry.user_id == user_id, *conds)))
+
+    return {
+        "pending_cents": total(LedgerEntry.kind == "PAYOUT", LedgerEntry.available.is_(False)),
+        "available_cents": total(LedgerEntry.kind.in_(("PAYOUT", "DAMAGE_CREDIT")), LedgerEntry.available.is_(True)),
+    }
