@@ -28,3 +28,4 @@ web-build/
 Thumbs.db
 .env
 .env.*
+engine/build*/

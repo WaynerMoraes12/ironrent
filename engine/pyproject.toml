@@ -1,0 +1,13 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "argila-engine"
+version = "0.1.0"
+description = "Motor de cálculo do Argila em C++17 (geo, preço/margem/dano, calendário)"
+requires-python = ">=3.10"
+
+[tool.scikit-build]
+wheel.packages = []
+cmake.version = ">=3.18"
