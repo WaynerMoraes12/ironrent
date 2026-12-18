@@ -3,6 +3,7 @@ import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { api, mediaUrl } from '@/api/client';
 import type { Equipment } from '@/api/types';
+import { PhotoPair } from '@/components/photos/PhotoPair';
 import { VideoProof } from '@/components/VideoProof';
 import { Button, ErrorText, Field, Notice, Row, T } from '@/components/ui';
 import { money, pct, sizeLabel } from '@/lib/format';
@@ -60,6 +61,17 @@ export function ReviewCard({ eq, onDone }: { eq: Equipment; onDone: (message: st
         videos.map((v) => <VideoProof key={v.id} url={v.url} />)
       ) : (
         <Notice tone="warn">O locador ainda não enviou o vídeo. Só é possível aprovar depois dele.</Notice>
+      )}
+
+      {eq.photos.length ? (
+        <View style={{ gap: space(3) }}>
+          <T v="small">Fotos do anúncio, original e tratada. Confira se a tratada mostra a mesma máquina, no mesmo estado:</T>
+          {eq.photos.map((p) => (
+            <PhotoPair key={p.id} photo={p} />
+          ))}
+        </View>
+      ) : (
+        <T v="small">Sem fotos do anúncio.</T>
       )}
 
       {docs.length ? (

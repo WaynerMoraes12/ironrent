@@ -7,6 +7,7 @@ import type { CalendarDay, Equipment } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { AvailabilityStrip, StripLegend, type Range } from '@/components/AvailabilityStrip';
 import { Badge, Button, Choice, Divider, ErrorText, Loading, Notice, Row, T } from '@/components/ui';
+import { PhotoGallery } from '@/components/photos/PhotoGallery';
 import { VideoProof } from '@/components/VideoProof';
 import { addDays, dateRange, money, parseISODate, sizeLabel, today } from '@/lib/format';
 import { colors, fonts, space } from '@/theme';
@@ -42,7 +43,6 @@ export function EquipmentDetail({ id }: { id: number }) {
   if (!eq) return <Loading />;
 
   const video = eq.media.find((m) => m.kind === 'VIDEO');
-  const photos = eq.media.filter((m) => m.kind === 'FOTO');
   const nDays =
     range.start && range.end ? Math.round((parseISODate(range.end).getTime() - parseISODate(range.start).getTime()) / 86_400_000) + 1 : 0;
   const isOwner = user?.id === eq.owner_id;
@@ -60,6 +60,7 @@ export function EquipmentDetail({ id }: { id: number }) {
 
   return (
     <View style={styles.wrap}>
+      <PhotoGallery photos={eq.photos} name={eq.name} />
       <View style={{ gap: space(2) }}>
         <T v="display" style={styles.name}>
           {eq.name}
@@ -81,7 +82,6 @@ export function EquipmentDetail({ id }: { id: number }) {
       {eq.description ? <T v="body">{eq.description}</T> : null}
 
       {video ? <VideoProof url={video.url} /> : null}
-      {photos.length ? <T v="small">{photos.length} foto(s) enviada(s) pelo locador.</T> : null}
 
       <Divider />
 

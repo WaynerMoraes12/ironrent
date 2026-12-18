@@ -1,8 +1,10 @@
+import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { mediaUrl } from '@/api/client';
 import type { SearchResult } from '@/api/types';
 import { km, money, sizeLabel } from '@/lib/format';
-import { colors, fonts, focusRing, space, type } from '@/theme';
+import { colors, fonts, focusRing, radius, space, type } from '@/theme';
 
 /** Linha de resultado: distância à esquerda (o que o cliente decide primeiro), máquina ao centro, diária à direita. */
 export function EquipmentRow({ item, selected, onPress }: { item: SearchResult; selected?: boolean; onPress: () => void }) {
@@ -26,6 +28,13 @@ export function EquipmentRow({ item, selected, onPress }: { item: SearchResult; 
           </>
         ) : (
           <Text style={styles.distUnit}>—</Text>
+        )}
+      </View>
+      <View style={styles.thumb}>
+        {item.photos.length ? (
+          <Image source={mediaUrl(item.photos[0].url)} style={styles.thumbImg} contentFit="contain" />
+        ) : (
+          <Text style={styles.noPhoto}>sem foto</Text>
         )}
       </View>
       <View style={styles.body}>
@@ -63,6 +72,19 @@ const styles = StyleSheet.create({
   distance: { width: 56, alignItems: 'flex-end' },
   distNum: { fontFamily: fonts.black, fontSize: 24, lineHeight: 26, color: colors.terracota, fontVariant: ['tabular-nums'] },
   distUnit: { fontFamily: fonts.semibold, fontSize: 12, color: colors.terracota },
+  thumb: {
+    width: 76,
+    height: 57,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    backgroundColor: colors.branco,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  thumbImg: { width: '100%', height: '100%' },
+  noPhoto: { fontFamily: fonts.medium, fontSize: 11, color: colors.apagado },
   body: { flex: 1, gap: 2 },
   meta: { fontFamily: fonts.medium, fontSize: 12, color: colors.oliva, marginTop: 2 },
   price: { alignItems: 'flex-end' },

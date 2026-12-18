@@ -9,6 +9,7 @@ import type {
   Equipment,
   Media,
   MediaKind,
+  Photo,
   PickedFile,
   SearchResult,
   Term,
@@ -134,6 +135,14 @@ export const api = {
     appendFile(form, 'file', file);
     return request<Media>('POST', `/equipments/${id}/media`, undefined, form);
   },
+  uploadPhoto: (id: number, file: PickedFile) => {
+    const form = new FormData();
+    appendFile(form, 'file', file);
+    return request<Photo>('POST', `/equipments/${id}/photos`, undefined, form);
+  },
+  choosePhotoVersion: (id: number, photoId: number, use_treated: boolean) =>
+    request<Photo>('PATCH', `/equipments/${id}/photos/${photoId}`, { use_treated }),
+  deletePhoto: (id: number, photoId: number) => request<void>('DELETE', `/equipments/${id}/photos/${photoId}`),
   addWindow: (id: number, start_date: string, end_date: string) =>
     request<Equipment>('POST', `/equipments/${id}/windows`, { start_date, end_date }),
   deleteWindow: (id: number, windowId: number) => request<void>('DELETE', `/equipments/${id}/windows/${windowId}`),

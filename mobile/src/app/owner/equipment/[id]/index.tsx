@@ -4,6 +4,7 @@ import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { api, mediaUrl } from '@/api/client';
 import type { Equipment, MediaKind, PickedFile } from '@/api/types';
+import { OwnerPhotos } from '@/components/photos/OwnerPhotos';
 import { VideoProof } from '@/components/VideoProof';
 import { Badge, Button, Divider, ErrorText, Loading, Notice, RequireAuth, Row, Screen, T } from '@/components/ui';
 import { dateRange, equipmentStatusLabel, equipmentTone, money, pct, sizeLabel } from '@/lib/format';
@@ -101,6 +102,8 @@ function Inner() {
       ) : (
         <T v="small">Nenhum período liberado ainda: sem isso a máquina não aparece para reserva.</T>
       )}
+
+      <OwnerPhotos eq={eq} onChange={setEq} />
 
       {/* Prova de posse */}
       <View style={{ gap: space(3) }}>

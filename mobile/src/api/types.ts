@@ -12,7 +12,9 @@ export type BookingStatus =
   | 'CANCELADA'
   | 'EXPIRADA';
 export type DamageStatus = 'NENHUM' | 'PENDENTE' | 'ACEITO' | 'CONTESTADO' | 'DECIDIDO';
-export type MediaKind = 'VIDEO' | 'DOCUMENTO' | 'FOTO';
+export type MediaKind = 'VIDEO' | 'DOCUMENTO';
+/** FUNDO_BRANCO: fundo trocado e luz/cor ajustadas. AJUSTADA: só luz/cor (recorte não ficou confiável). */
+export type PhotoTreatment = 'FUNDO_BRANCO' | 'AJUSTADA';
 
 export interface User {
   id: number;
@@ -26,6 +28,16 @@ export interface Media {
   kind: MediaKind;
   original_name: string;
   url: string;
+}
+
+export interface Photo {
+  id: number;
+  /** a versão que o locador escolheu mostrar */
+  url: string;
+  original_url: string;
+  treated_url: string;
+  treatment: PhotoTreatment;
+  use_treated: boolean;
 }
 
 export interface Window {
@@ -53,6 +65,7 @@ export interface Equipment {
   size_class: SizeClass;
   fee_bps: number;
   media: Media[];
+  photos: Photo[];
   windows: Window[];
 }
 

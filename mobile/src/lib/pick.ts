@@ -21,7 +21,8 @@ export async function pickVideo(): Promise<PickedFile | null> {
 }
 
 export async function pickPhoto(): Promise<PickedFile | null> {
-  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+  // quality 1: a foto chega como saiu da câmera (o servidor trata e guarda a original)
+  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
   return res.canceled || !res.assets.length ? null : fromAsset(res.assets[0], 'foto');
 }
 
