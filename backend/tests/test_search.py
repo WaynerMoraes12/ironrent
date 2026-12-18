@@ -68,3 +68,8 @@ def test_search_size_filter(client, owner, admin):
 def test_search_invalid_dates(client):
     assert client.get("/search", params={"start": "2027-03-12", "end": "2027-03-10"}).status_code == 422
     assert client.get("/search", params={"lat": -23.5}).status_code == 422  # lat sem lon
+
+
+def test_search_rejects_huge_date_range(client):
+    r = client.get("/search", params={"start": "2027-03-01", "end": "2099-03-01"})
+    assert r.status_code == 422

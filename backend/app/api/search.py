@@ -20,6 +20,7 @@ from ..timeutil import today_br
 router = APIRouter(tags=["busca"])
 
 MAX_RESULTS = 50
+MAX_CANDIDATES = 500  # teto de anúncios avaliados por busca
 
 
 @router.get("/search", response_model=list[SearchResult])
@@ -38,11 +39,15 @@ def search(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Informe latitude e longitude juntas.")
     if (start is None) != (end is None) or (start and end and end < start):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Período inválido.")
+    if start and end and (end - start).days >= settings.max_calendar_days:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"Período de até {settings.max_calendar_days} dias por busca."
+        )
 
     stmt = select(Equipment).where(Equipment.status == "APROVADO")
     for token in normalize(q).split():
         stmt = stmt.where(Equipment.search_text.contains(token, autoescape=True))
-    candidates = list(db.scalars(stmt))
+    candidates = list(db.scalars(stmt.order_by(Equipment.id).limit(MAX_CANDIDATES)))
     if size:
         candidates = [eq for eq in candidates if classify(eq.declared_value_cents)[0] == size]
 
