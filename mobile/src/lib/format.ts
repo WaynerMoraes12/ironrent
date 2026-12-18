@@ -57,6 +57,8 @@ export const equipmentStatusLabel: Record<EquipmentStatus, string> = {
   REPROVADO: 'Reprovado',
 };
 
+export const equipmentTone = (s: EquipmentStatus) => (({ EM_ANALISE: 'warn', APROVADO: 'ok', REPROVADO: 'bad' }) as const)[s];
+
 export const bookingStatusLabel: Record<BookingStatus, string> = {
   PRE_RESERVADA: 'Aguardando pagamento',
   PAGA: 'Paga, aguardando retirada',

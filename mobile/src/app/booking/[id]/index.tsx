@@ -1,4 +1,4 @@
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 
@@ -160,7 +160,7 @@ function BookingInner() {
         </View>
       ) : null}
       {isOwner && b.status === 'EM_ANDAMENTO' ? (
-        <Button label="Registrar devolução" onPress={() => router.push(`/owner/return/${b.id}` as Href)} />
+        <Button label="Registrar devolução" onPress={() => router.push(`/owner/return/${b.id}`)} />
       ) : null}
     </Screen>
   );

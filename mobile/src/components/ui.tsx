@@ -258,6 +258,20 @@ export function RequireAuth({ children, why }: { children: ReactNode; why: strin
   return <>{children}</>;
 }
 
+/** Quem está conectado, com a saída da conta. */
+export function AccountBar() {
+  const { user, signOut } = useAuth();
+  if (!user) return null;
+  return (
+    <View style={styles.account}>
+      <T v="small" style={{ flex: 1 }}>
+        Conectado como {user.name} ({user.email})
+      </T>
+      <Button label="Sair" variant="ghost" onPress={signOut} />
+    </View>
+  );
+}
+
 const buttonStyles: Record<ButtonVariant, ViewStyle> = {
   primary: { backgroundColor: colors.terracota, borderColor: colors.terracota },
   secondary: { backgroundColor: colors.superficie, borderColor: colors.terracota },
@@ -323,4 +337,5 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', gap: space(2), paddingVertical: space(10), paddingHorizontal: space(4) },
   divider: { height: 1, backgroundColor: colors.linha },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: space(3) },
+  account: { flexDirection: 'row', alignItems: 'center', gap: space(3), marginTop: 'auto', paddingTop: space(4), borderTopWidth: 1, borderTopColor: colors.linha },
 });

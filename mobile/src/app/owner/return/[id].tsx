@@ -1,0 +1,209 @@
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Image, StyleSheet, View } from 'react-native';
+
+import { api, type DamageInput } from '@/api/client';
+import type { Booking, PickedFile } from '@/api/types';
+import { Button, Choice, Divider, ErrorText, Field, Loading, Notice, RequireAuth, Row, Screen, T } from '@/components/ui';
+import { dateRange, money, shortDate, today } from '@/lib/format';
+import { pickPhoto } from '@/lib/pick';
+import { colors, radius, space } from '@/theme';
+
+type UnitState = { damaged: 'nao' | 'sim'; pct: string; description: string; photo: PickedFile | null };
+
+const emptyUnit = (): UnitState => ({ damaged: 'nao', pct: '', description: '', photo: null });
+
+/** "12,5" → 1250 bps; null se fora de (0, 100]. */
+function pctToBps(text: string): number | null {
+  const v = Number(text.replace(',', '.').replace('%', '').trim());
+  return Number.isFinite(v) && v > 0 && v <= 100 ? Math.round(v * 100) : null;
+}
+
+export default function ReturnScreen() {
+  return (
+    <RequireAuth why="Entre para registrar a devolução.">
+      <Inner />
+    </RequireAuth>
+  );
+}
+
+function Inner() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const [b, setB] = useState<Booking | null>(null);
+  const [units, setUnits] = useState<UnitState[]>([]);
+  const [when, setWhen] = useState<'hoje' | 'combinada'>('hoje');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [registered, setRegistered] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .booking(Number(id))
+      .then((bk) => {
+        if (!alive) return;
+        setB(bk);
+        setUnits(Array.from({ length: bk.units }, emptyUnit));
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  if (!b) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
+  if (b.status !== 'EM_ANDAMENTO')
+    return (
+      <Screen>
+        <Notice title="Esta locação não está em andamento">A devolução só pode ser registrada depois da retirada e uma única vez.</Notice>
+        <Button label="Ver a locação" onPress={() => router.replace(`/booking/${b.id}`)} />
+      </Screen>
+    );
+
+  const now = today();
+  const late = now > b.end_date;
+  const returnedDate = late && when === 'combinada' ? b.end_date : now;
+
+  const set = (i: number, patch: Partial<UnitState>) => setUnits((u) => u.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  const parsed = units.map((u) => (u.damaged === 'sim' ? pctToBps(u.pct) : 0));
+  const invalid = parsed.some((p) => p === null);
+  const damageTotal = parsed.reduce<number>((sum, p) => sum + Math.round((b.declared_value_cents * (p ?? 0)) / 10000), 0);
+
+  async function submit() {
+    if (!b || invalid) return;
+    setSaving(true);
+    setError(null);
+    const items: DamageInput[] = units
+      .map((u, i) => ({ unit_index: i, pct_bps: parsed[i] ?? 0, description: u.description.trim() }))
+      .filter((it) => it.pct_bps > 0);
+    try {
+      await api.registerReturn(b.id, items, returnedDate);
+    } catch (e) {
+      setError((e as Error).message);
+      setSaving(false);
+      return;
+    }
+    setRegistered(true);
+    const failed: string[] = [];
+    for (const it of items) {
+      const photo = units[it.unit_index].photo;
+      if (!photo) continue;
+      try {
+        await api.uploadDamagePhoto(b.id, it.unit_index, photo);
+      } catch (e) {
+        failed.push(`unidade ${it.unit_index + 1} (${(e as Error).message})`);
+      }
+    }
+    setSaving(false);
+    if (failed.length) {
+      setError(`A devolução foi registrada, mas estas fotos não foram enviadas: ${failed.join('; ')}.`);
+      return;
+    }
+    router.replace(`/booking/${b.id}`);
+  }
+
+  return (
+    <Screen>
+      <Stack.Screen options={{ title: 'Registrar devolução' }} />
+      <View style={{ gap: space(1) }}>
+        <T v="title">{b.equipment_name}</T>
+        <T v="body">
+          {dateRange(b.start_date, b.end_date)}, {b.units} unidade(s), cliente {b.customer_name}.
+        </T>
+      </View>
+
+      {late ? (
+        <Choice
+          label="Quando a máquina voltou?"
+          value={when}
+          onChange={setWhen}
+          options={[
+            { value: 'hoje', label: `Hoje (${shortDate(now)})` },
+            { value: 'combinada', label: `Na data combinada (${shortDate(b.end_date)})` },
+          ]}
+        />
+      ) : null}
+      {late && when === 'hoje' ? (
+        <Notice tone="warn">Devolução depois da data combinada: os dias de atraso são cobrados do cliente como diárias extras.</Notice>
+      ) : null}
+
+      <T v="body">
+        Confira cada unidade. Se houver dano, informe o percentual: o cliente paga esse percentual sobre o valor declarado de{' '}
+        {money(b.declared_value_cents)} por unidade, e pode aceitar ou contestar.
+      </T>
+
+      {units.map((u, i) => {
+        const bps = parsed[i];
+        return (
+          <View key={i} style={[styles.unit, u.damaged === 'sim' && styles.unitDamaged]}>
+            <Choice
+              label={`Unidade ${i + 1}`}
+              value={u.damaged}
+              onChange={(v) => set(i, { damaged: v })}
+              options={[
+                { value: 'nao', label: 'Sem dano' },
+                { value: 'sim', label: 'Com dano' },
+              ]}
+            />
+            {u.damaged === 'sim' ? (
+              <>
+                <Field
+                  label="Percentual do dano (%)"
+                  value={u.pct}
+                  onChangeText={(t) => set(i, { pct: t })}
+                  keyboardType="decimal-pad"
+                  placeholder="5"
+                  error={u.pct && bps === null ? 'Use um número maior que 0 e até 100.' : null}
+                  hint={bps ? `Valor: ${money(Math.round((b.declared_value_cents * bps) / 10000))}` : undefined}
+                />
+                <Field
+                  label="O que aconteceu"
+                  value={u.description}
+                  onChangeText={(t) => set(i, { description: t })}
+                  multiline
+                  placeholder="Ex.: vidro lateral trincado, mangueira hidráulica rompida"
+                />
+                {u.photo ? <Image source={{ uri: u.photo.uri }} style={styles.photo} accessibilityLabel={`Foto do dano na unidade ${i + 1}`} /> : null}
+                <Button
+                  label={u.photo ? 'Trocar foto' : 'Adicionar foto do dano'}
+                  variant="secondary"
+                  onPress={async () => {
+                    const photo = await pickPhoto();
+                    if (photo) set(i, { photo });
+                  }}
+                />
+              </>
+            ) : null}
+          </View>
+        );
+      })}
+
+      <View style={styles.box}>
+        <Row label="Devolvida em" value={shortDate(returnedDate)} />
+        <Divider />
+        <Row label="Total de danos" value={money(damageTotal)} strong />
+        <T v="small">
+          {damageTotal === 0
+            ? 'Sem danos, a locação é concluída e seu repasse fica disponível.'
+            : 'O cliente recebe o laudo para aceitar ou contestar. Depois de enviado, o laudo e as fotos não podem ser alterados.'}
+        </T>
+      </View>
+
+      <ErrorText error={error} />
+      {registered ? (
+        <Button label="Ver a locação" onPress={() => router.replace(`/booking/${b.id}`)} />
+      ) : (
+        <Button label={damageTotal ? 'Registrar devolução com danos' : 'Registrar devolução sem danos'} onPress={submit} loading={saving} disabled={invalid} />
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  unit: { gap: space(3), padding: space(4), borderRadius: radius.md, borderWidth: 1, borderColor: colors.linha, backgroundColor: colors.superficie },
+  unitDamaged: { borderColor: colors.ambar, borderLeftWidth: 4 },
+  photo: { width: 220, height: 150, borderRadius: radius.md, backgroundColor: colors.linha },
+  box: { gap: space(3), padding: space(4), backgroundColor: colors.superficie, borderRadius: radius.md, borderWidth: 1, borderColor: colors.linha },
+});

@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { api } from '@/api/client';
 import type { Booking } from '@/api/types';
 import { BookingRow } from '@/components/BookingRow';
-import { Button, Empty, ErrorText, Loading, RequireAuth, Screen, T } from '@/components/ui';
+import { AccountBar, Button, Empty, ErrorText, Loading, RequireAuth, Screen, T } from '@/components/ui';
 
 export default function MyBookings() {
   return (
@@ -40,6 +40,7 @@ function MyBookingsInner() {
       ) : (
         items.map((b) => <BookingRow key={b.id} b={b} perspective="cliente" onPress={() => router.push(`/booking/${b.id}`)} />)
       )}
+      <AccountBar />
     </Screen>
   );
 }
