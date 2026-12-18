@@ -211,3 +211,41 @@
 
 - [ ] **Step 1:** Suite completa `cd backend && python -m pytest -q` PASS (engine cpp e fallback); `cd mobile && npx tsc --noEmit` limpo; CI verde.
 - [ ] **Step 2:** Commit `docs: README, prints e pesquisa de mercado`; push.
+
+---
+
+## Adendo 2026-12-18 — Fotos do anúncio com tratamento honesto
+
+**Spec:** `docs/superpowers/specs/2026-12-18-fotos-anuncio-design.md`. Executado **antes** da Task 13 (o README cobre as fotos).
+
+### Task 14: Motor — operações de imagem (C++ + fallback numpy)
+
+**Files:** `engine/include/argila/image.hpp`, `engine/src/image.cpp`, `engine/src/bindings.cpp`, `engine/CMakeLists.txt`, `engine/tests/test_engine.cpp`, `backend/app/engine_fallback.py`, `backend/app/engine.py`, `backend/tests/test_image_engine.py`, `backend/tests/test_engine_parity.py`, `backend/pyproject.toml` (+ `numpy`, `pillow`).
+
+**Interfaces (Produces)** — buffers `bytes` RGB intercalado (3·w·h) ou alfa (w·h):
+- `image_stats(rgb, w, h) -> (mean_luma: float, sharpness: float)` — luma `(77R+150G+29B)>>8`; nitidez = variância do Laplaciano 4-vizinhos no interior.
+- `honest_adjust(rgb, w, h) -> bytes` — por canal: lo = percentil 0,5%, hi = percentil 99,5%; lo = min(lo, 24), hi = max(hi, 206); LUT `clamp(((v-lo)*255 + (hi-lo)//2)//(hi-lo))`, v<lo→0. Ganho máx. 255/182 ≈ 1,40.
+- `mask_stats(alpha, w, h) -> (coverage_bps, uncertain_bps, x0, y0, x1, y1)` — cobertura = a≥128; incerta = 32≤a<224 sobre a≥32; bbox de a≥128 (−1s se vazio).
+- `composite_white(rgb, alpha, w, h) -> bytes` — `(c*a + 255*(255-a) + 127)//255`.
+- Tamanho de buffer errado → `ValueError` (C++: `std::invalid_argument`).
+
+- [ ] Testes em Python (`test_image_engine.py`, contra o fallback) e nativos em C++ primeiro; ver falhar; implementar; paridade bit a bit C++×Python em imagens aleatórias.
+
+### Task 15: API — fotos do anúncio
+
+**Files:** `backend/app/models.py` (`EquipmentPhoto`), `backend/app/services/photos.py`, `backend/app/services/segment.py`, `backend/app/api/equipments.py`, `backend/app/schemas.py`, `backend/app/presenters.py`, `backend/app/api/search.py`, `backend/app/config.py`, `backend/Dockerfile`, `backend/tests/test_photos.py`.
+
+**Interfaces:**
+- `POST /equipments/{id}/photos` (multipart `file`) → 201 `PhotoOut{id, url, original_url, treated_url, treatment: "FUNDO_BRANCO"|"AJUSTADA", use_treated}`; 422 foto ruim/formato; 409 com 8 fotos; 403 não dono.
+- `PATCH /equipments/{id}/photos/{pid}` `{use_treated: bool}` → `PhotoOut`. `DELETE` → 204 (apaga arquivos).
+- `EquipmentOut.photos: list[PhotoOut]`; resultado de busca ganha `cover_url: str | None`.
+- `POST /equipments/{id}/media` com `kind=FOTO` → 422 (fotos vão por `/photos`).
+- Segmentador injetável: `get_segmenter()` (dependência FastAPI) → `Callable[[PIL.Image], PIL.Image("L")] | None`.
+
+- [ ] Testes: foto boa com segmentador falso → FUNDO_BRANCO, cantos brancos, máquina preservada; sem segmentador → AJUSTADA; máscara ruim → AJUSTADA; escura/estourada/borrada/pequena → 422 com motivo; 9ª foto → 409; trocar escolha; apagar; capa na busca; FOTO via /media → 422.
+
+### Task 16: App — fotos no painel, no detalhe, na busca e na moderação
+
+**Files:** `mobile/src/api/*`, `mobile/src/app/owner/equipment/[id]/index.tsx` (+ componente `OwnerPhotos`), `mobile/src/components/EquipmentDetail.tsx` (galeria com "ver foto original"), cartão de resultado da busca (capa), `mobile/src/components/admin/ReviewCard.tsx` (original × tratada).
+
+- [ ] `npx tsc --noEmit && npx expo lint` limpos; fluxo verificado no navegador com foto real.
