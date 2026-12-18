@@ -151,7 +151,7 @@ export function Choice<V extends string>({
             <Pressable
               key={o.value}
               accessibilityRole="radio"
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ checked: active }}
               onPress={() => onChange(o.value)}
               style={[styles.choice, active && styles.choiceActive]}>
               <Text style={[styles.choiceText, active && styles.choiceTextActive]}>{o.label}</Text>

@@ -30,3 +30,4 @@ Thumbs.db
 .env.*
 engine/build*/
 .playwright-mcp/
+mobile/.claude/

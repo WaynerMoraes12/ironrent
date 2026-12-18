@@ -37,7 +37,7 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: colors.areia },
           headerBackButtonDisplayMode: 'minimal',
         }}>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Argila' }} />
         <Stack.Screen name="(auth)/login" options={{ title: 'Entrar', presentation: 'modal' }} />
         <Stack.Screen name="(auth)/register" options={{ title: 'Criar conta', presentation: 'modal' }} />
       </Stack>
