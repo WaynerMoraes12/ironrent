@@ -71,6 +71,7 @@ def booking_out(b: Booking) -> BookingOut:
         started_at=b.started_at,
         returned_date=b.returned_date,
         extra_days=b.extra_days,
+        extra_subtotal_cents=b.extra_subtotal_cents,
         cancelled_by=b.cancelled_by,
         damage_status=b.damage_status,
         damage_amount_cents=b.damage_amount_cents,

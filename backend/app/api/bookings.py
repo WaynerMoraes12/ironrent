@@ -64,3 +64,66 @@ def cancel_booking(booking_id: int, user: User = Depends(current_user), db: Sess
 @router.get("/me/balance", response_model=BalanceOut)
 def my_balance(user: User = Depends(current_user), db: Session = Depends(get_db)):
     return ledger.balance(db, user.id)
+
+
+# ---------- Ciclo de vida ----------
+from fastapi import File, Form, HTTPException, UploadFile  # noqa: E402
+
+from ..schemas import ReasonIn, ReturnIn  # noqa: E402
+from ..services.media import save_upload  # noqa: E402
+
+
+@router.post("/bookings/{booking_id}/start", response_model=BookingOut)
+def start_booking(booking_id: int, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    return booking_out(svc.start(db, svc.get_visible(db, booking_id, user), user, now))
+
+
+@router.post("/bookings/{booking_id}/no-show", response_model=BookingOut)
+def no_show(booking_id: int, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    return booking_out(svc.no_show(db, svc.get_visible(db, booking_id, user), user, now))
+
+
+@router.post("/bookings/{booking_id}/return", response_model=BookingOut)
+def register_return(
+    booking_id: int, data: ReturnIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)
+):
+    b = svc.get_visible(db, booking_id, user)
+    return booking_out(svc.register_return(db, b, user, data.items, data.returned_date, now))
+
+
+@router.post("/bookings/{booking_id}/damage-photos", status_code=status.HTTP_201_CREATED, response_model=BookingOut)
+def damage_photo(
+    booking_id: int,
+    unit_index: int = Form(...),
+    file: UploadFile = File(...),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    b = svc.get_visible(db, booking_id, user)
+    svc._require_owner(b, user)
+    if b.status not in ("DEVOLVIDA", "EM_DISPUTA"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Fotos de dano só podem ser enviadas após a devolução, antes da conclusão.")
+    item = next((d for d in b.damage_items if d.unit_index == unit_index), None)
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Não há item de dano para esta unidade.")
+    item.photo_path = save_upload(file, "FOTO")
+    db.commit()
+    db.refresh(b)
+    return booking_out(b)
+
+
+@router.post("/bookings/{booking_id}/damage/accept", response_model=BookingOut)
+def accept_damage(booking_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return booking_out(svc.accept_damage(db, svc.get_visible(db, booking_id, user), user))
+
+
+@router.post("/bookings/{booking_id}/damage/contest", response_model=BookingOut)
+def contest_damage(booking_id: int, data: ReasonIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return booking_out(svc.contest_damage(db, svc.get_visible(db, booking_id, user), user, data.reason))
+
+
+@router.post("/bookings/{booking_id}/report-return", response_model=BookingOut)
+def report_return(
+    booking_id: int, data: ReasonIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)
+):
+    return booking_out(svc.report_return(db, svc.get_visible(db, booking_id, user), user, data.reason, now))

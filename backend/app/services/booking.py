@@ -65,16 +65,18 @@ def create(db: Session, data: BookingIn, customer: User, now: datetime) -> Booki
         raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "O Termo de Responsabilidade foi atualizado. Leia e aceite a versão atual.")
 
     availability.expire_stale(db, now)
-    holds = db.scalar(
-        select(func.count()).select_from(Booking).where(Booking.customer_id == customer.id, Booking.status == "PRE_RESERVADA")
-    )
-    if holds >= settings.max_active_holds_per_customer:
-        raise _fail(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Você já tem {holds} pré-reservas aguardando pagamento. Pague ou cancele alguma antes de reservar outra.",
-        )
-
     with _booking_lock:
+        # Conta dentro da seção crítica; em Postgres o FOR UPDATE no usuário serializa entre processos.
+        db.scalar(select(User.id).where(User.id == customer.id).with_for_update())
+        holds = db.scalar(
+            select(func.count()).select_from(Booking).where(Booking.customer_id == customer.id, Booking.status == "PRE_RESERVADA")
+        )
+        if holds >= settings.max_active_holds_per_customer:
+            raise _fail(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                f"Você já tem {holds} pré-reservas aguardando pagamento. Pague ou cancele alguma antes de reservar outra.",
+            )
+
         eq = db.scalar(select(Equipment).where(Equipment.id == data.equipment_id).with_for_update())
         if eq is None or eq.status != "APROVADO":
             raise _fail(status.HTTP_404_NOT_FOUND, "Equipamento não encontrado.")
@@ -158,5 +160,141 @@ def cancel(db: Session, b: Booking, user: User, now: datetime) -> Booking:
     if was_paid:
         get_provider().refund(b.payment_id or "", b.subtotal_cents)
         ledger.record_refund(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
+    db.commit()
+    return b
+
+
+# ---------- Ciclo de vida ----------
+from datetime import date  # noqa: E402
+
+from ..timeutil import start_of_day_utc  # noqa: E402
+from . import damage as damage_svc  # noqa: E402
+
+
+def _require_owner(b: Booking, user: User) -> None:
+    if b.equipment.owner_id != user.id:
+        raise _fail(status.HTTP_403_FORBIDDEN, "Apenas o locador pode fazer isso.")
+
+
+def _require_customer(b: Booking, user: User) -> None:
+    if b.customer_id != user.id:
+        raise _fail(status.HTTP_403_FORBIDDEN, "Apenas o cliente pode fazer isso.")
+
+
+def start(db: Session, b: Booking, user: User, now: datetime) -> Booking:
+    _require_owner(b, user)
+    if b.status != "PAGA":
+        raise _fail(status.HTTP_409_CONFLICT, "A retirada só pode ser registrada em locações pagas.")
+    if today_br(now) < b.start_date:
+        raise _fail(status.HTTP_409_CONFLICT, "A retirada só pode ser registrada a partir da data de início.")
+    transition(db, b, ("PAGA",), "EM_ANDAMENTO", started_at=now)
+    db.commit()
+    return b
+
+
+def no_show(db: Session, b: Booking, user: User, now: datetime) -> Booking:
+    _require_owner(b, user)
+    if b.status != "PAGA":
+        raise _fail(status.HTTP_409_CONFLICT, "Só locações pagas e não retiradas podem ser marcadas como não comparecimento.")
+    if now < start_of_day_utc(b.start_date) + timedelta(hours=settings.no_show_grace_hours):
+        raise _fail(
+            status.HTTP_409_CONFLICT,
+            f"Aguarde {settings.no_show_grace_hours} h a partir do início da locação para registrar o não comparecimento.",
+        )
+    transition(db, b, ("PAGA",), "CANCELADA", cancelled_by="NO_SHOW")
+    # O cliente perde a primeira diária; ela é dividida normalmente e o repasse fica disponível.
+    first_sub, first_fee, first_payout = engine.quote(b.daily_rate_cents, 1, b.units, b.fee_bps)
+    owner_id = b.equipment.owner_id
+    get_provider().refund(b.payment_id or "", b.subtotal_cents - first_sub)
+    ledger.record_partial_refund(db, b, first_sub, first_fee, first_payout, owner_id)
+    db.commit()
+    return b
+
+
+def _apply_return(db: Session, b: Booking, returned: date, now: datetime) -> None:
+    """Registra a data de devolução e cobra diárias extras, se houver."""
+    if returned < b.start_date:
+        raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "A devolução não pode ser antes do início da locação.")
+    if returned > today_br(now):
+        raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "A data de devolução não pode estar no futuro.")
+    b.returned_date = returned
+    b.returned_at = now
+    extra = max(0, (returned - b.end_date).days)
+    b.extra_days = extra
+    if extra:
+        sub, fee, payout = engine.quote(b.daily_rate_cents, extra, b.units, b.fee_bps)
+        b.extra_subtotal_cents = sub
+        get_provider().charge(sub, "PIX", None)
+        ledger.record_rental_charge(db, b, sub, fee, payout, b.equipment.owner_id)
+
+
+def _conclude(db: Session, b: Booking, damage_cents: int, damage_status: str) -> None:
+    if damage_cents:
+        get_provider().charge(damage_cents, "PIX", None)
+        ledger.record_damage(db, b, damage_cents, b.equipment.owner_id)
+    b.damage_amount_cents = damage_cents
+    b.damage_status = damage_status
+    ledger.release_payouts(db, b)
+
+
+def register_return(db: Session, b: Booking, user: User, items: list, returned_date: date | None, now: datetime) -> Booking:
+    _require_owner(b, user)
+    if b.status != "EM_ANDAMENTO":
+        raise _fail(status.HTTP_409_CONFLICT, "Só locações em andamento podem ter a devolução registrada.")
+    damage_svc.validate_items(b, items)
+    returned = returned_date or today_br(now)
+    amount = damage_svc.amount_for(b, [it.pct_bps for it in items])
+    transition(db, b, ("EM_ANDAMENTO",), "CONCLUIDA" if amount == 0 else "DEVOLVIDA")
+    _apply_return(db, b, returned, now)
+    damage_svc.replace_items(b, items)
+    if amount == 0:
+        _conclude(db, b, 0, "NENHUM")
+    else:
+        b.damage_status = "PENDENTE"
+        b.damage_amount_cents = amount
+    db.commit()
+    return b
+
+
+def accept_damage(db: Session, b: Booking, user: User) -> Booking:
+    _require_customer(b, user)
+    if b.status != "DEVOLVIDA" or b.damage_status != "PENDENTE":
+        raise _fail(status.HTTP_409_CONFLICT, "Não há laudo de dano aguardando sua resposta.")
+    transition(db, b, ("DEVOLVIDA",), "CONCLUIDA")
+    _conclude(db, b, b.damage_amount_cents, "ACEITO")
+    db.commit()
+    return b
+
+
+def contest_damage(db: Session, b: Booking, user: User, reason: str) -> Booking:
+    _require_customer(b, user)
+    if b.status != "DEVOLVIDA" or b.damage_status != "PENDENTE":
+        raise _fail(status.HTTP_409_CONFLICT, "Não há laudo de dano aguardando sua resposta.")
+    transition(db, b, ("DEVOLVIDA",), "EM_DISPUTA", damage_status="CONTESTADO", dispute_reason=reason.strip())
+    db.commit()
+    return b
+
+
+def report_return(db: Session, b: Booking, user: User, reason: str, now: datetime) -> Booking:
+    _require_customer(b, user)
+    if b.status != "EM_ANDAMENTO" or today_br(now) <= b.end_date:
+        raise _fail(status.HTTP_409_CONFLICT, "Você pode informar a devolução após a data final, se o locador não a registrou.")
+    transition(db, b, ("EM_ANDAMENTO",), "EM_DISPUTA", dispute_reason=f"Cliente informa devolução: {reason.strip()}")
+    db.commit()
+    return b
+
+
+def resolve_dispute(db: Session, b: Booking, items: list, returned_date: date | None, now: datetime) -> Booking:
+    if b.status != "EM_DISPUTA":
+        raise _fail(status.HTTP_409_CONFLICT, "Esta locação não está em disputa.")
+    damage_svc.validate_items(b, items)
+    if b.returned_date is None:  # disputa aberta pelo cliente sem devolução registrada
+        if returned_date is None:
+            raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "Informe a data em que o equipamento foi devolvido.")
+        _apply_return(db, b, returned_date, now)
+    damage_svc.replace_items(b, items)
+    amount = damage_svc.amount_for(b, [it.pct_bps for it in items])
+    transition(db, b, ("EM_DISPUTA",), "CONCLUIDA")
+    _conclude(db, b, amount, "DECIDIDO" if amount or b.damage_status == "CONTESTADO" else "NENHUM")
     db.commit()
     return b

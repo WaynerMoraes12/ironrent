@@ -164,6 +164,7 @@ class BookingOut(BaseModel):
     started_at: datetime | None
     returned_date: date | None
     extra_days: int
+    extra_subtotal_cents: int
     cancelled_by: str | None
     damage_status: str
     damage_amount_cents: int
@@ -175,3 +176,28 @@ class BookingOut(BaseModel):
 class BalanceOut(BaseModel):
     pending_cents: int
     available_cents: int
+
+
+class DamageItemIn(BaseModel):
+    unit_index: int = Field(ge=0)
+    pct_bps: int = Field(ge=0, le=10_000)
+    description: str = Field(default="", max_length=1000)
+
+
+class ReturnIn(BaseModel):
+    items: list[DamageItemIn] = Field(default_factory=list, max_length=100)
+    returned_date: date | None = None  # padrão: hoje
+
+
+class ReasonIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class ResolveItemIn(BaseModel):
+    unit_index: int = Field(ge=0)
+    pct_bps: int = Field(ge=0, le=10_000)
+
+
+class ResolveIn(BaseModel):
+    items: list[ResolveItemIn] = Field(default_factory=list, max_length=100)
+    returned_date: date | None = None

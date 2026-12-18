@@ -89,6 +89,7 @@ class Booking(Base):
     returned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     returned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     extra_days: Mapped[int] = mapped_column(Integer, default=0)
+    extra_subtotal_cents: Mapped[int] = mapped_column(Integer, default=0)
     cancelled_by: Mapped[str | None] = mapped_column(String(12), nullable=True)  # CLIENTE | LOCADOR | SISTEMA
     damage_status: Mapped[str] = mapped_column(String(12), default="NENHUM")
     damage_amount_cents: Mapped[int] = mapped_column(Integer, default=0)
