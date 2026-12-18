@@ -1,0 +1,11 @@
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/*.db
+backend/media
+engine/build*
+mobile/.expo
+mobile/dist
+.git
+.superpowers

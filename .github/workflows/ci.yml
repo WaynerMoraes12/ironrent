@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  engine-cpp:
+    name: Motor C++ (testes nativos)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar e compilar
+        run: |
+          cmake -S engine -B engine/build -DARGILA_BUILD_PYTHON=OFF -DARGILA_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build engine/build
+      - name: Testar
+        run: ctest --test-dir engine/build --output-on-failure
+
+  backend:
+    name: API (motor ${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        engine: [cpp, python]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Instalar motor C++
+        if: matrix.engine == 'cpp'
+        run: pip install ./engine
+      - name: Instalar API
+        run: pip install "./backend[dev]"
+      - name: Conferir motor ativo
+        working-directory: backend
+        run: |
+          python -c "from app.engine import ENGINE_NAME as e; print(e); assert e == '${{ matrix.engine }}'"
+      - name: Testes
+        working-directory: backend
+        run: python -m pytest -q

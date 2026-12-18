@@ -101,11 +101,14 @@ def damage_photo(
 ):
     b = svc.get_visible(db, booking_id, user)
     svc._require_owner(b, user)
-    if b.status not in ("DEVOLVIDA", "EM_DISPUTA"):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Fotos de dano só podem ser enviadas após a devolução, antes da conclusão.")
+    # Evidência: só enquanto o laudo aguarda o cliente, e sem sobrescrever foto já enviada.
+    if b.status != "DEVOLVIDA" or b.damage_status != "PENDENTE":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Fotos do laudo só podem ser enviadas antes da resposta do cliente.")
     item = next((d for d in b.damage_items if d.unit_index == unit_index), None)
     if item is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Não há item de dano para esta unidade.")
+    if item.photo_path:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta unidade já tem foto no laudo; ela não pode ser substituída.")
     item.photo_path = save_upload(file, "FOTO")
     db.commit()
     db.refresh(b)

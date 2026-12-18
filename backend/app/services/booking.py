@@ -171,6 +171,14 @@ from ..timeutil import start_of_day_utc  # noqa: E402
 from . import damage as damage_svc  # noqa: E402
 
 
+def _charge_or_fail(db: Session, amount_cents: int) -> None:
+    """Cobra do cliente (simulado). Se recusar, desfaz a transação e responde 402."""
+    result = get_provider().charge(amount_cents, "PIX", None)
+    if not result.ok:
+        db.rollback()
+        raise _fail(status.HTTP_402_PAYMENT_REQUIRED, result.message)
+
+
 def _require_owner(b: Booking, user: User) -> None:
     if b.equipment.owner_id != user.id:
         raise _fail(status.HTTP_403_FORBIDDEN, "Apenas o locador pode fazer isso.")
@@ -224,13 +232,13 @@ def _apply_return(db: Session, b: Booking, returned: date, now: datetime) -> Non
     if extra:
         sub, fee, payout = engine.quote(b.daily_rate_cents, extra, b.units, b.fee_bps)
         b.extra_subtotal_cents = sub
-        get_provider().charge(sub, "PIX", None)
+        _charge_or_fail(db, sub)
         ledger.record_rental_charge(db, b, sub, fee, payout, b.equipment.owner_id)
 
 
 def _conclude(db: Session, b: Booking, damage_cents: int, damage_status: str) -> None:
     if damage_cents:
-        get_provider().charge(damage_cents, "PIX", None)
+        _charge_or_fail(db, damage_cents)
         ledger.record_damage(db, b, damage_cents, b.equipment.owner_id)
     b.damage_amount_cents = damage_cents
     b.damage_status = damage_status

@@ -182,3 +182,56 @@ def test_damage_photo_upload(client, clock, owner, customer, eq):
     assert r.status_code == 201, r.text
     detail = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
     assert detail["damage_items"][0]["photo_url"].startswith("/media/")
+
+
+class _DecliningProvider:
+    from app.payments.provider import PaymentResult as _R
+
+    def charge(self, amount_cents, method, card_number):
+        return self._R(False, "", "Cobrança recusada (simulação).")
+
+    def refund(self, payment_id, amount_cents):
+        return self._R(True, "r", "ok")
+
+    def payout(self, user_id, amount_cents):
+        return self._R(True, "p", "ok")
+
+
+def test_declined_damage_charge_keeps_state(client, db, clock, owner, customer, eq, monkeypatch):
+    b = started(client, clock, owner, customer, eq)
+    post(client, owner, f"/bookings/{b['id']}/return", json={"items": [{"unit_index": 0, "pct_bps": 500, "description": "Risco"}]})
+    import app.services.booking as svc
+
+    monkeypatch.setattr(svc, "get_provider", lambda: _DecliningProvider())
+    r = post(client, customer, f"/bookings/{b['id']}/damage/accept")
+    assert r.status_code == 402
+    detail = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
+    assert detail["status"] == "DEVOLVIDA" and detail["damage_status"] == "PENDENTE"
+    assert balance(client, owner) == {"pending_cents": b["payout_cents"], "available_cents": 0}
+
+
+def test_declined_extra_days_charge_keeps_state(client, clock, owner, customer, eq, monkeypatch):
+    b = started(client, clock, owner, customer, eq)
+    clock.set("2027-03-14T15:00:00")
+    import app.services.booking as svc
+
+    monkeypatch.setattr(svc, "get_provider", lambda: _DecliningProvider())
+    r = post(client, owner, f"/bookings/{b['id']}/return", json={"items": [], "returned_date": "2027-03-14"})
+    assert r.status_code == 402
+    assert client.get(f"/bookings/{b['id']}", headers=auth(owner)).json()["status"] == "EM_ANDAMENTO"
+
+
+def _photo(client, owner, booking_id, unit="0"):
+    return client.post(
+        f"/bookings/{booking_id}/damage-photos", data={"unit_index": unit},
+        files={"file": ("risco.jpg", b"\xff\xd8" + b"0" * 50, "image/jpeg")}, headers=auth(owner),
+    )
+
+
+def test_damage_photo_frozen_after_contest_and_not_overwritten(client, clock, owner, customer, eq):
+    b = started(client, clock, owner, customer, eq)
+    post(client, owner, f"/bookings/{b['id']}/return", json={"items": [{"unit_index": 0, "pct_bps": 500, "description": "Risco"}]})
+    assert _photo(client, owner, b["id"]).status_code == 201
+    assert _photo(client, owner, b["id"]).status_code == 409  # não sobrescreve evidência
+    post(client, customer, f"/bookings/{b['id']}/damage/contest", json={"reason": "Discordo"})
+    assert _photo(client, owner, b["id"]).status_code == 409  # congelado na disputa
