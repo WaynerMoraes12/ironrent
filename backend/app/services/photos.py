@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import logging
+import threading
 from dataclasses import dataclass
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -22,7 +23,10 @@ log = logging.getLogger(__name__)
 
 WORK_MAX_SIDE = 1600  # lado maior da foto tratada
 STATS_MAX_SIDE = 800  # escala fixa para medir nitidez de forma comparável
-MAX_PIXELS = 60_000_000  # proteção contra "bombas" de descompressão
+ORIGINAL_MAX_SIDE = 4000  # lado maior da original guardada (JPEG já decodifica reduzido)
+MAX_PIXELS = 50_000_000  # pelo cabeçalho, antes de decodificar (PNG/WEBP: metade)
+FORMATS = ["JPEG", "PNG", "WEBP"]
+_slots = threading.BoundedSemaphore(2)  # no máximo 2 fotos sendo tratadas ao mesmo tempo
 
 
 class PhotoRejected(Exception):
@@ -31,19 +35,33 @@ class PhotoRejected(Exception):
 
 @dataclass(frozen=True)
 class TreatedPhoto:
-    jpeg: bytes
+    original_jpeg: bytes  # os pixels enviados, sem metadados (a original é pública)
+    jpeg: bytes  # a versão tratada
     treatment: str  # FUNDO_BRANCO | AJUSTADA
 
 
 def _open(data: bytes) -> Image.Image:
     try:
-        img = Image.open(io.BytesIO(data))
-        if img.width * img.height > MAX_PIXELS:
+        img = Image.open(io.BytesIO(data), formats=FORMATS)
+        w, h = img.size
+        limit = MAX_PIXELS if img.format == "JPEG" else MAX_PIXELS // 2
+        if w * h > limit:
             raise PhotoRejected("Foto grande demais em pixels. Envie a foto da câmera sem montagem.")
-        img = ImageOps.exif_transpose(img)
-        return img.convert("RGB")
+        if img.format == "JPEG" and max(w, h) > ORIGINAL_MAX_SIDE:
+            k = ORIGINAL_MAX_SIDE / max(w, h)
+            img.draft("RGB", (max(1, int(w * k)), max(1, int(h * k))))  # decodifica já reduzido
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        img.info = {}  # nada de EXIF/GPS/XMP daqui em diante
+        return _fit(img, ORIGINAL_MAX_SIDE)
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, SyntaxError) as exc:
         raise PhotoRejected("Não foi possível abrir a imagem. Envie uma foto JPG, PNG ou WEBP.") from exc
+
+
+def _jpeg(img: Image.Image, quality: int) -> bytes:
+    buf = io.BytesIO()
+    # 4:4:4: sem subamostragem de cor, a borda da máquina não "vaza" no branco
+    img.save(buf, "JPEG", quality=quality, optimize=True, subsampling=0)
+    return buf.getvalue()
 
 
 def _fit(img: Image.Image, max_side: int) -> Image.Image:
@@ -109,6 +127,11 @@ def _on_white(adjusted: Image.Image, mask: Image.Image) -> Image.Image | None:
 
 def treat_photo(data: bytes, segmenter: Segmenter | None) -> TreatedPhoto:
     """Valida e trata a foto. Lança ``PhotoRejected`` com o motivo para o locador."""
+    with _slots:
+        return _treat(data, segmenter)
+
+
+def _treat(data: bytes, segmenter: Segmenter | None) -> TreatedPhoto:
     img = _open(data)
     _check_quality(img)
     work = _fit(img, WORK_MAX_SIDE)
@@ -118,7 +141,4 @@ def treat_photo(data: bytes, segmenter: Segmenter | None) -> TreatedPhoto:
     mask = _mask(segmenter, work)
     result = _on_white(adjusted, mask) if mask is not None else None
     treatment = "FUNDO_BRANCO" if result is not None else "AJUSTADA"
-    buf = io.BytesIO()
-    # 4:4:4: sem subamostragem de cor, a borda da máquina não "vaza" no branco
-    (result or adjusted).save(buf, "JPEG", quality=88, optimize=True, subsampling=0)
-    return TreatedPhoto(jpeg=buf.getvalue(), treatment=treatment)
+    return TreatedPhoto(original_jpeg=_jpeg(img, 95), jpeg=_jpeg(result or adjusted, 88), treatment=treatment)

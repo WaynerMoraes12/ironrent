@@ -127,15 +127,16 @@ def upload_photo(
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"Limite de {settings.max_photos} fotos por anúncio. Remova uma para enviar outra."
         )
-    original = save_upload(file, "FOTO")
+    raw = save_upload(file, "FOTO")  # valida formato e tamanho; o bruto (com EXIF/GPS) não fica
     try:
-        treated = treat_photo((settings.media_dir / original).read_bytes(), segmenter)
+        treated = treat_photo((settings.media_dir / raw).read_bytes(), segmenter)
     except PhotoRejected as exc:
-        delete_media(original)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    finally:
+        delete_media(raw)
     photo = EquipmentPhoto(
         equipment_id=eq.id,
-        original_path=original,
+        original_path=write_media(treated.original_jpeg, ".jpg"),
         treated_path=write_media(treated.jpeg, ".jpg"),
         treatment=treated.treatment,
     )

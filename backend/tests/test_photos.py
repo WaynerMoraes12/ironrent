@@ -99,11 +99,69 @@ def test_good_photo_gets_white_background_and_keeps_machine(client, owner, use_s
     assert np.abs(found - machine).mean() < 4  # só a perda do JPEG
 
 
-def test_original_is_kept_byte_for_byte(client, owner, use_segmenter):
+def test_original_keeps_pixels(client, owner, use_segmenter):
     eq = create_equipment(client, owner)
     content = machine_photo(seed=7)
     p = send(client, owner, eq["id"], content).json()
-    assert client.get(p["original_url"]).content == content
+    original = np.asarray(fetch(client, p["original_url"]), dtype=np.int16)
+    sent = np.asarray(Image.open(io.BytesIO(content)).convert("RGB"), dtype=np.int16)
+    assert original.shape == sent.shape
+    # mesma foto; só a perda de um JPEG q95 (o fundo de teste é ruído puro, o pior caso)
+    assert np.abs(original - sent).mean() < 4
+    x0, y0, x1, y1 = BOX
+    assert np.abs(original[y0:y1, x0:x1] - sent[y0:y1, x0:x1]).mean() < 1
+
+
+def _jpeg_with_gps() -> bytes:
+    img = Image.open(io.BytesIO(machine_photo(seed=3)))
+    exif = Image.Exif()
+    exif[0x010F] = "Celular do locador"  # Make
+    gps = exif.get_ifd(0x8825)
+    gps[1], gps[2], gps[3], gps[4] = "S", (23.0, 33.0, 2.0), "W", (46.0, 38.0, 0.0)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=92, exif=exif)
+    assert Image.open(io.BytesIO(buf.getvalue())).getexif().get_ifd(0x8825)  # o envio tem GPS
+    return buf.getvalue()
+
+
+def test_public_files_carry_no_metadata(client, owner, use_segmenter):
+    """A original é pública: não pode levar GPS (endereço do locador) nem outros metadados."""
+    eq = create_equipment(client, owner)
+    p = send(client, owner, eq["id"], _jpeg_with_gps(), filename="frente.jpg").json()
+    for url in (p["original_url"], p["treated_url"]):
+        img = Image.open(io.BytesIO(client.get(url).content))
+        assert not img.getexif()
+        assert not img.info.get("exif") and not img.info.get("xmp")
+    # o arquivo bruto enviado não fica guardado: só a original limpa e a tratada
+    assert len(list(settings.media_dir.iterdir())) == 2
+
+
+def test_other_image_formats_are_refused(client, owner, use_segmenter):
+    eq = create_equipment(client, owner)
+    buf = io.BytesIO()
+    Image.open(io.BytesIO(machine_photo())).save(buf, "GIF")
+    r = send(client, owner, eq["id"], buf.getvalue(), filename="frente.png")  # GIF disfarçado
+    assert r.status_code == 422 and "abrir" in r.json()["detail"].lower()
+
+
+def test_huge_photo_is_refused_before_decoding(client, owner, use_segmenter, monkeypatch):
+    from app.services import photos
+
+    monkeypatch.setattr(photos, "MAX_PIXELS", W * H - 1)
+    eq = create_equipment(client, owner)
+    r = send(client, owner, eq["id"])
+    assert r.status_code == 422 and "grande" in r.json()["detail"].lower()
+
+
+def test_big_jpeg_is_decoded_reduced(client, owner, use_segmenter, monkeypatch):
+    from app.services import photos
+
+    monkeypatch.setattr(photos, "ORIGINAL_MAX_SIDE", 400)
+    eq = create_equipment(client, owner)
+    buf = io.BytesIO()
+    Image.open(io.BytesIO(machine_photo())).save(buf, "JPEG", quality=95)
+    p = send(client, owner, eq["id"], buf.getvalue(), filename="frente.jpg")
+    assert p.status_code == 422 and "pequena" in p.json()["detail"].lower()  # 800x600 → 400x300
 
 
 def test_without_segmenter_photo_is_only_adjusted(client, owner, use_segmenter):
