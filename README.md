@@ -1,9 +1,175 @@
 # Argila
 
-> Nome provisório. Marketplace de locação de equipamentos pesados de construção civil — como uma locadora de carros, mas para tratores, retroescavadeiras, escavadeiras e afins.
+[![CI](https://github.com/WaynerMoraes12/argila/actions/workflows/ci.yml/badge.svg)](https://github.com/WaynerMoraes12/argila/actions/workflows/ci.yml)
 
-Locadores cadastram suas máquinas (com prova de posse por vídeo e documentos), definem datas disponíveis e preço. Clientes buscam pelo nome, veem primeiro o que está mais perto, pré-reservam e pagam pela plataforma, que retém uma margem de 16% a 21% conforme o porte do equipamento e repassa o restante ao locador.
+Marketplace de locação de máquinas pesadas de construção. Funciona como uma locadora de carros, mas para retroescavadeiras, escavadeiras, rolos e geradores. Funciona no navegador e como app Android/iOS, a partir do mesmo código. "Argila" é um nome provisório.
 
-**Stack:** Python (FastAPI) · C++17 (motor de cálculo via pybind11) · Expo/React Native (site + app Android/iOS).
+- **Locadores** cadastram as máquinas e provam que elas existem com um vídeo guiado (e documentos, se tiverem). Também liberam períodos de disponibilidade e definem a diária.
+- **Clientes** buscam pelo nome da máquina e veem primeiro a mais próxima. Depois escolhem as datas, pré-reservam e pagam pela plataforma.
+- **A plataforma** retém de 16% a 21% conforme o porte da máquina, repassa o resto ao locador e media danos e disputas.
 
-> Em construção. Veja o [design](docs/superpowers/specs/2026-12-17-marketplace-locacao-equipamentos-design.md) e o [plano](docs/superpowers/plans/2026-12-17-argila-marketplace.md).
+> **Pagamento simulado.** Nenhum valor é cobrado de verdade. Pix aprova na hora. No cartão, qualquer número aprova, menos `4000 0000 0000 0002`, que simula recusa.
+
+![Busca: máquinas ordenadas pela distância de Jundiaí, com a foto tratada da escolhida ao lado](docs/img/busca.png)
+
+| Fotos com fundo branco, sem retoque | Painel do locador | No celular |
+|---|---|---|
+| ![Original e tratada lado a lado no painel do locador](docs/img/fotos-antes-depois.png) | ![Saldo a receber, locações em curso e máquinas](docs/img/locador.png) | ![Detalhe da máquina no celular](docs/img/celular-detalhe.png) |
+
+![Moderação: anúncio em análise com o código que precisa aparecer no vídeo](docs/img/moderacao.png)
+
+## O que já funciona
+
+**Cliente**
+- Busca por nome, ordenada pela distância: localização do aparelho ou cidade digitada, raio de 300 km.
+- Régua de 90 dias com as unidades livres em cada dia. O cliente escolhe o período e a quantidade.
+- Pré-reserva com aceite do termo de responsabilidade. Ela segura as unidades por 30 minutos; sem pagamento, expira e as unidades voltam.
+- Pagamento simulado (Pix ou cartão). Cancelamento. Laudo de dano: aceitar ou contestar.
+
+**Locador**
+- Cadastro e edição da máquina. Mudar o valor declarado ou a categoria devolve o anúncio para análise.
+- Vídeo de comprovação com um código de 6 caracteres que precisa aparecer escrito num papel ao lado da máquina, mais documentos privados.
+- Períodos de disponibilidade, painel de saldo (a receber e liberado) e locações recebidas.
+- Retirada, não comparecimento e devolução com laudo de dano por unidade (percentual e foto).
+- Fotos do anúncio com tratamento honesto (abaixo).
+
+**Moderação**
+- Fila de anúncios: confere o vídeo com o código, aprova ou reprova com motivo.
+- Disputas de dano: lê as duas versões e decide o percentual final.
+
+### Fotos com fundo branco, sem mentir sobre a máquina
+
+Locador costuma mandar foto escura, com tom azulado e o canteiro de obras ao fundo. O Argila trata a foto, mas segue regras para não enganar o cliente:
+
+- **Pode:**
+  - trocar o fundo por branco;
+  - aplicar ajustes que valem para a foto inteira: exposição (ganho de no máximo 2,66×) e balanço de branco (no máximo 15% de correção por canal; uma máquina amarela continua amarela);
+  - recortar e redimensionar.
+- **Não pode:** retocar partes da máquina, preencher com IA ou mudar a cor dela.
+- **A original fica guardada.** O cliente pode tocar em "Ver foto original". O locador vê as duas lado a lado e escolhe qual mostrar. A moderação também vê as duas.
+- **Foto ruim demais é recusada** (escura, estourada, borrada, pequena), e o app diz o que refazer.
+- **Recorte duvidoso não troca o fundo:** a foto fica só com os ajustes de luz e cor.
+- **A original pública não leva metadados.** O GPS do celular revelaria onde a máquina fica guardada.
+
+O recorte usa o modelo `isnet-general-use` via [rembg](https://github.com/danielgatis/rembg). Medir a qualidade, ajustar os níveis, avaliar a máscara e montar a foto sobre o branco ficam no motor C++.
+
+## Regras de negócio
+
+| Porte | Valor declarado da máquina | Margem da plataforma |
+|---|---|---|
+| Pequeno | até R$ 150.000 | 16% |
+| Médio | até R$ 600.000 | 18,5% |
+| Grande | acima de R$ 600.000 | 21% |
+
+- **Dinheiro:** valores em centavos (inteiros) e percentuais em pontos-base. A taxa é arredondada meio para cima, e taxa + repasse = subtotal, sempre.
+- **Dano:** o percentual de dano de cada unidade é multiplicado pelo valor declarado pelo locador.
+- **Disponibilidade:** cai a cada reserva ativa e nunca fica negativa.
+- **Faixas e prazos:** ficam em [backend/app/config.py](backend/app/config.py).
+
+## Arquitetura
+
+```
+ Expo / React Native  ──HTTP──▶  FastAPI (Python)  ──▶  SQLite (via SQLAlchemy)
+ (web + Android + iOS)               │
+                                     ├──▶ argila_engine (C++17, pybind11)
+                                     │      distância e ordenação, porte/margem/dano,
+                                     │      calendário de unidades livres, imagem
+                                     │      (fallback em Python/numpy, mesmo resultado)
+                                     └──▶ rembg (recorte da máquina, opcional)
+```
+
+| Pasta | O que tem |
+|---|---|
+| [engine/](engine/) | Motor em C++17 com testes nativos (CTest) e módulo Python via pybind11 + scikit-build-core |
+| [backend/](backend/) | API FastAPI + SQLAlchemy, pagamento simulado, ledger de cobranças e repasses, testes pytest |
+| [mobile/](mobile/) | App Expo (SDK 58, expo-router), paleta vermelho-terrosa, mesma base para web e celular |
+
+### Por que C++
+
+A parte de cálculo fica no motor C++:
+
+- distância haversine e ordenação por proximidade;
+- porte, margem e dano;
+- unidades livres por dia;
+- operações sobre os pixels das fotos.
+
+O backend importa o módulo compilado quando ele existe. Se não existe, usa a versão em Python com a mesma API. Testes de paridade comparam as duas, inclusive bit a bit nas imagens, e o CI roda a suíte inteira com cada motor.
+
+## Como rodar
+
+### Docker (mais simples)
+
+```bash
+docker compose up --build
+```
+
+- **Site:** http://localhost:8081
+- **API:** http://localhost:8000/docs
+- **Dados:** o compose sobe com dados de demonstração.
+- **Primeiro build:** baixa o modelo de recorte (~180 MB).
+- **Ao iniciar:** a API leva cerca de 1 minuto para carregar o modelo. Até lá, a primeira foto espera.
+
+### Local
+
+Requer Python 3.12+, um compilador C++17 e Node 24.
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install ./engine                    # motor C++ (opcional: sem ele, roda o fallback)
+pip install "./backend[dev,recorte]"    # sem "recorte", as fotos saem só ajustadas
+cd backend
+python seed.py                          # dados de demonstração
+uvicorn app.main:app --port 8000
+```
+
+```bash
+cd mobile
+npm install
+npx expo start --web    # ou escaneie o QR code com o Expo Go
+```
+
+O app procura a API em `http://localhost:8000`. Para usar outro endereço, defina `EXPO_PUBLIC_API_URL`.
+
+### Contas de demonstração
+
+Todas usam a senha `demo1234`.
+
+| Conta | Papel |
+|---|---|
+| `admin@argila.dev` | moderação |
+| `locadora1@argila.dev`, `locadora2@argila.dev`, `locadora3@argila.dev` | locadoras |
+| `cliente1@argila.dev`, `cliente2@argila.dev` | clientes |
+
+O seed se recusa a rodar com `ARGILA_ENV=production`. Em produção, defina `ARGILA_SECRET` com 32 caracteres aleatórios ou mais.
+
+### Testes
+
+```bash
+cd backend && python -m pytest -q                              # motor C++
+cd backend && ARGILA_FORCE_PY_ENGINE=1 python -m pytest -q     # fallback Python
+cmake -S engine -B engine/build -DARGILA_BUILD_PYTHON=OFF -DARGILA_BUILD_TESTS=ON \
+  && cmake --build engine/build && ctest --test-dir engine/build
+cd mobile && npx tsc --noEmit && npx expo lint
+```
+
+## Mercado
+
+Resumo da [pesquisa de mercado](docs/pesquisa-de-mercado.md), feita em dezembro de 2026, com fontes:
+
+- **Tamanho:** a locação de equipamentos no Brasil movimentou R$ 49,4 bi em 2025, entre cerca de 50 mil empresas.
+- **Histórico:** o modelo de pessoa para pessoa puro tem histórico fraco lá fora.
+- **Margem:** 16% a 21% é alto para máquina cara, e cobrar percentual maior das mais caras é o inverso do que o mercado pratica.
+- **Caminho mais promissor:** reunir pequenas e médias locadoras regionais, com foco em máquinas compactas e médias.
+
+## Design e decisões
+
+- [Design do produto](docs/superpowers/specs/2026-12-17-marketplace-locacao-equipamentos-design.md) e [das fotos](docs/superpowers/specs/2026-12-18-fotos-anuncio-design.md)
+- [Plano de implementação](docs/superpowers/plans/2026-12-17-argila-marketplace.md)
+
+## Créditos
+
+A foto da retroescavadeira nos prints é "Case 580 Super L backhoe loader", de Joedamadman ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Case_580_Super_L_backhoe_loader_-_1.jpg)), sob licença [CC BY 2.0](https://creativecommons.org/licenses/by/2.0). Nos prints, ela aparece escurecida de propósito e depois tratada pelo Argila.
+
+## Licença
+
+Ainda não definida: sem um arquivo de licença, todos os direitos ficam com o autor.
