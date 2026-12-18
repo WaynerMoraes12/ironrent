@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+_skbuild/
+*.pyd
+*.so
+
+# Banco e uploads locais
+backend/*.db
+backend/media/
+
+# Node / Expo
+node_modules/
+.expo/
+mobile/dist/
+web-build/
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.env
+.env.*
