@@ -39,3 +39,15 @@ def test_seeded_data_is_searchable(client, db_sessionmaker):
     res = client.get("/search", params={"q": "retroescavadeira", "lat": -23.55, "lon": -46.63}).json()
     assert len(res) >= 2
     assert res == sorted(res, key=lambda r: r["distance_km"])
+
+
+def test_seed_refuses_production(db, monkeypatch):
+    import pytest
+
+    from app.config import settings
+    from seed import seed_allowed
+
+    monkeypatch.setattr(settings, "env", "production")
+    assert seed_allowed() is False
+    monkeypatch.setattr(settings, "env", "development")
+    assert seed_allowed() is True

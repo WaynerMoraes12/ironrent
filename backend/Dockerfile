@@ -25,4 +25,4 @@ EXPOSE 8000
 RUN useradd --create-home argila && mkdir -p /data && chown argila /data
 USER argila
 
-CMD ["sh", "-c", "python seed.py && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "if [ \"$ARGILA_SEED_DEMO\" = \"1\" ]; then python seed.py; fi && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]

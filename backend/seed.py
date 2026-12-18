@@ -90,6 +90,13 @@ def _booking(db: Session, eq: models.Equipment, customer: models.User, start: da
     return b
 
 
+def seed_allowed() -> bool:
+    """Contas demo têm senha conhecida: nunca em produção."""
+    from app.config import settings
+
+    return settings.env != "production"
+
+
 def seed(db: Session, now: datetime | None = None) -> bool:
     """Popula o banco. Devolve False se já havia dados de demonstração."""
     from app.security import hash_password
@@ -144,7 +151,12 @@ def seed(db: Session, now: datetime | None = None) -> bool:
 
 
 if __name__ == "__main__":
+    import sys
+
     from app.db import SessionLocal, engine
+
+    if not seed_allowed():
+        sys.exit("Recusado: dados de demonstração (senhas conhecidas) não são criados com ARGILA_ENV=production.")
 
     models.Base.metadata.create_all(engine)
     with SessionLocal() as session:

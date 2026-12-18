@@ -1,13 +1,15 @@
+# Ambiente de DEMONSTRAÇÃO local: contas demo com senha conhecida e porta só em localhost.
+# Para produção: ARGILA_ENV=production, ARGILA_SECRET forte e ARGILA_SEED_DEMO desligado.
 services:
   api:
     build:
       context: .
       dockerfile: backend/Dockerfile
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
-      # Demo local. Em produção defina ARGILA_ENV=production e um ARGILA_SECRET forte.
       ARGILA_ENV: development
+      ARGILA_SEED_DEMO: "1"
     volumes:
       - argila-data:/data
 
