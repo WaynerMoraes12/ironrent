@@ -5,19 +5,13 @@ import { Image, StyleSheet, View } from 'react-native';
 import { api, type DamageInput } from '@/api/client';
 import type { Booking, PickedFile } from '@/api/types';
 import { Button, Choice, Divider, ErrorText, Field, Loading, Notice, RequireAuth, Row, Screen, T } from '@/components/ui';
-import { dateRange, money, shortDate, today } from '@/lib/format';
+import { dateRange, money, parsePct, shortDate, today } from '@/lib/format';
 import { pickPhoto } from '@/lib/pick';
 import { colors, radius, space } from '@/theme';
 
 type UnitState = { damaged: 'nao' | 'sim'; pct: string; description: string; photo: PickedFile | null };
 
 const emptyUnit = (): UnitState => ({ damaged: 'nao', pct: '', description: '', photo: null });
-
-/** "12,5" → 1250 bps; null se fora de (0, 100]. */
-function pctToBps(text: string): number | null {
-  const v = Number(text.replace(',', '.').replace('%', '').trim());
-  return Number.isFinite(v) && v > 0 && v <= 100 ? Math.round(v * 100) : null;
-}
 
 export default function ReturnScreen() {
   return (
@@ -67,7 +61,7 @@ function Inner() {
 
   const set = (i: number, patch: Partial<UnitState>) => setUnits((u) => u.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
-  const parsed = units.map((u) => (u.damaged === 'sim' ? pctToBps(u.pct) : 0));
+  const parsed = units.map((u) => (u.damaged === 'sim' ? parsePct(u.pct) : 0));
   const invalid = parsed.some((p) => p === null);
   const damageTotal = parsed.reduce<number>((sum, p) => sum + Math.round((b.declared_value_cents * (p ?? 0)) / 10000), 0);
 

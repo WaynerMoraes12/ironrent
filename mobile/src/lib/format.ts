@@ -13,6 +13,12 @@ export function parseMoney(text: string): number | null {
   return Number.isFinite(value) && value > 0 ? Math.round(value * 100) : null;
 }
 
+/** Percentual de dano digitado ("12,5") em bps (1250); null se fora de (0, 100]. */
+export function parsePct(text: string): number | null {
+  const v = Number(text.replace(',', '.').replace('%', '').trim());
+  return text.trim() !== '' && Number.isFinite(v) && v > 0 && v <= 100 ? Math.round(v * 100) : null;
+}
+
 export const pct = (bps: number) => `${(bps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 
 export const km = (value: number | null) =>
@@ -31,6 +37,18 @@ export function toISODate(date: Date) {
   const d = String(date.getDate()).padStart(2, '0');
   return `${date.getFullYear()}-${m}-${d}`;
 }
+
+/** "25/12/2026" → "2026-12-25"; null se a data não existir. */
+export function parseBR(text: string): string | null {
+  const m = text.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(y, mo - 1, d);
+  return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d ? toISODate(date) : null;
+}
+
+/** "2026-12-25" → "25/12/2026" */
+export const toBR = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 
 export const addDays = (iso: string, n: number) => {
   const d = parseISODate(iso);

@@ -6,21 +6,11 @@ import { api } from '@/api/client';
 import type { CalendarDay, Equipment } from '@/api/types';
 import { AvailabilityStrip, StripLegend } from '@/components/AvailabilityStrip';
 import { Button, Choice, ErrorText, Field, Loading, RequireAuth, Screen, T } from '@/components/ui';
-import { addDays, dateRange, shortDate, today, toISODate } from '@/lib/format';
+import { addDays, dateRange, parseBR, shortDate, toBR, today } from '@/lib/format';
 import { colors, radius, space } from '@/theme';
 
 const CALENDAR_DAYS = 90;
 
-/** "25/12/2026" → "2026-12-25"; null se a data não existir. */
-function parseBR(text: string): string | null {
-  const m = text.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (!m) return null;
-  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const date = new Date(y, mo - 1, d);
-  return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d ? toISODate(date) : null;
-}
-
-const toBR = (iso: string) => iso.split('-').reverse().join('/');
 
 /** "17 dez a 16 mar de 2027", ou com os dois anos quando o período atravessa a virada. */
 function windowLabel(start: string, end: string) {
