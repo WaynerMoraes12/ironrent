@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
 import type {
+  AdminPhoto,
   Balance,
   Booking,
   CalendarDay,
@@ -170,10 +171,17 @@ export const api = {
   acceptDamage: (id: number) => request<Booking>('POST', `/bookings/${id}/damage/accept`),
   contestDamage: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/damage/contest`, { reason }),
   reportReturn: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/report-return`, { reason }),
+  contestCharge: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/contest-charge`, { reason }),
 
   // admin
   adminQueue: (status = 'EM_ANALISE') => request<Equipment[]>('GET', `/admin/equipments${qs({ status })}`),
-  approve: (id: number) => request<Equipment>('POST', `/admin/equipments/${id}/approve`),
+  /** photoIds: as fotos que o admin viu; as que chegarem depois vão para a fila de fotos */
+  approve: (id: number, photoIds: number[]) => request<Equipment>('POST', `/admin/equipments/${id}/approve`, { photo_ids: photoIds }),
+  pendingPhotos: () => request<AdminPhoto[]>('GET', '/admin/photos'),
+  approvePhoto: (photoId: number) => request<Photo>('POST', `/admin/photos/${photoId}/approve`),
+  rejectPhoto: (photoId: number, reason: string) => request<Photo>('POST', `/admin/photos/${photoId}/reject`, { reason }),
+  resolveCharge: (id: number, uphold: boolean, returned_date?: string) =>
+    request<Booking>('POST', `/admin/bookings/${id}/resolve-charge`, { uphold, returned_date }),
   reject: (id: number, reason: string) => request<Equipment>('POST', `/admin/equipments/${id}/reject`, { reason }),
   disputes: () => request<Booking[]>('GET', '/admin/disputes'),
   resolve: (id: number, items: { unit_index: number; pct_bps: number }[], returned_date?: string) =>

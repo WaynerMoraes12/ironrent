@@ -24,7 +24,7 @@ export function ReviewCard({ eq, onDone }: { eq: Equipment; onDone: (message: st
     setError(null);
     try {
       if (key === 'approve') {
-        await api.approve(eq.id);
+        await api.approve(eq.id, eq.photos.map((p) => p.id)); // só as fotos que estavam na tela
         onDone(`"${eq.name}" foi aprovado e já aparece na busca.`);
       } else {
         await api.reject(eq.id, reason.trim());

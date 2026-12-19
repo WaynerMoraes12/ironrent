@@ -26,10 +26,18 @@ function BookingInner() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [reason, setReason] = useState('');
-  const [showReason, setShowReason] = useState<'contest' | 'report' | null>(null);
+  const [showReason, setShowReason] = useState<'contest' | 'report' | 'charge' | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [loadedAt, setLoadedAt] = useState(0); // hora da última leitura: o prazo de contestação é conferido contra ela
 
   const load = useCallback(() => {
-    api.booking(Number(id)).then(setB).catch((e) => setError((e as Error).message));
+    api
+      .booking(Number(id))
+      .then((bk) => {
+        setB(bk);
+        setLoadedAt(Date.now());
+      })
+      .catch((e) => setError((e as Error).message));
   }, [id]);
   useFocusEffect(load);
 
@@ -54,6 +62,11 @@ function BookingInner() {
   }
 
   const damageTotal = b.damage_amount_cents;
+  const noShow = b.cancelled_by === 'NO_SHOW';
+  const firstDay = b.daily_rate_cents * b.units; // retida no não comparecimento
+  const contestOpen =
+    b.charge_contest === null && b.charge_contest_until !== null && loadedAt <= new Date(b.charge_contest_until).getTime();
+  const chargeLabel = noShow ? 'o não comparecimento registrado pelo locador' : `as ${b.extra_days} diária(s) extra(s) cobradas`;
 
   return (
     <Screen>
@@ -70,17 +83,43 @@ function BookingInner() {
       <View style={styles.box}>
         <Row label={`${money(b.daily_rate_cents)} × ${b.days} dia(s) × ${b.units}`} value={money(b.subtotal_cents)} />
         {b.extra_days > 0 ? <Row label={`Diárias extras (${b.extra_days} dia(s) de atraso)`} value={money(b.extra_subtotal_cents)} /> : null}
+        {b.unused_days > 0 ? (
+          <Row label={`Devolução antecipada: ${b.unused_days} diária(s) devolvida(s)`} value={`− ${money(b.unused_refund_cents)}`} />
+        ) : null}
+        {b.owner_penalty_cents > 0 ? (
+          <Row
+            label={isOwner ? 'Multa por cancelar (sai do seu saldo)' : 'Multa paga pelo locador, que cancelou'}
+            value={isOwner ? `− ${money(b.owner_penalty_cents)}` : money(b.owner_penalty_cents)}
+          />
+        ) : null}
         {isOwner ? (
           <>
             <Row label={`Taxa da plataforma (${pct(b.fee_bps)})`} value={`− ${money(b.fee_cents)}`} />
             <Divider />
             <Row label="Você recebe" value={money(b.payout_cents)} strong />
-            <T v="small">O repasse é liberado quando a locação é concluída.</T>
+            <T v="small">
+              O repasse é liberado quando a locação é concluída. Se você lançar diárias extras ou não comparecimento, ele espera o prazo para o
+              cliente contestar.
+            </T>
           </>
         ) : (
           <>
             <Divider />
-            <Row label="Total" value={money(b.subtotal_cents + b.extra_subtotal_cents)} strong />
+            {noShow ? (
+              <>
+                <Row
+                  label={b.charge_contest === 'REVERTIDA' ? 'Devolvido a você (tudo)' : 'Devolvido a você (fica retida a 1ª diária)'}
+                  value={`− ${money(b.charge_contest === 'REVERTIDA' ? b.subtotal_cents : b.subtotal_cents - firstDay)}`}
+                />
+                <Row label="Você pagou" value={money(b.charge_contest === 'REVERTIDA' ? 0 : firstDay)} strong />
+              </>
+            ) : (
+              <Row
+                label={b.status === 'CANCELADA' || b.status === 'EXPIRADA' ? 'Valor da locação (cancelada, nada é cobrado)' : 'Total'}
+                value={money(b.subtotal_cents + b.extra_subtotal_cents - b.unused_refund_cents)}
+                strong
+              />
+            )}
           </>
         )}
       </View>
@@ -101,9 +140,23 @@ function BookingInner() {
         </View>
       ) : null}
 
+      {b.charge_contest === 'ABERTA' ? (
+        <Notice title="Cobrança contestada">{`A administração está analisando ${chargeLabel}. Motivo do cliente: ${b.charge_contest_reason ?? ''}`}</Notice>
+      ) : null}
+      {b.charge_contest === 'MANTIDA' ? <Notice>{`A administração manteve ${chargeLabel}.`}</Notice> : null}
+      {b.charge_contest === 'REVERTIDA' ? <Notice tone="ok">{`A administração reverteu ${chargeLabel}; o valor voltou para o cliente.`}</Notice> : null}
+
       <ErrorText error={error} />
 
       {/* Ações do cliente */}
+      {isCustomer && contestOpen ? (
+        <View style={{ gap: space(3) }}>
+          <Notice tone="warn" title={noShow ? 'O locador registrou que você não compareceu' : 'O locador cobrou diárias extras'}>
+            {`Se não concorda com ${chargeLabel}, conteste até ${new Date(b.charge_contest_until as string).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. A administração analisa e o locador só recebe depois da decisão.`}
+          </Notice>
+          <Button label="Contestar esta cobrança" variant="secondary" onPress={() => setShowReason('charge')} />
+        </View>
+      ) : null}
       {isCustomer && b.status === 'PRE_RESERVADA' ? (
         <Button label="Pagar agora" onPress={() => router.push(`/booking/${b.id}/pay`)} />
       ) : null}
@@ -128,16 +181,32 @@ function BookingInner() {
       {showReason ? (
         <View style={{ gap: space(3) }}>
           <Field
-            label={showReason === 'contest' ? 'Por que você discorda do laudo?' : 'Quando e como você devolveu?'}
+            label={
+              showReason === 'contest'
+                ? 'Por que você discorda do laudo?'
+                : showReason === 'charge'
+                  ? noShow
+                    ? 'Conte o que aconteceu na retirada'
+                    : 'Quando você devolveu a máquina, e como comprova?'
+                  : 'Quando e como você devolveu?'
+            }
             value={reason}
             onChangeText={setReason}
             multiline
           />
           <Button
-            label={showReason === 'contest' ? 'Enviar contestação' : 'Informar devolução'}
+            label={showReason === 'report' ? 'Informar devolução' : 'Enviar contestação'}
             disabled={reason.trim().length < 3}
             loading={busy === 'reason'}
-            onPress={() => act('reason', () => (showReason === 'contest' ? api.contestDamage(b.id, reason) : api.reportReturn(b.id, reason)))}
+            onPress={() =>
+              act('reason', () =>
+                showReason === 'contest'
+                  ? api.contestDamage(b.id, reason)
+                  : showReason === 'charge'
+                    ? api.contestCharge(b.id, reason)
+                    : api.reportReturn(b.id, reason),
+              )
+            }
           />
         </View>
       ) : null}
@@ -156,7 +225,17 @@ function BookingInner() {
           {now > b.start_date ? (
             <Button label="Cliente não compareceu" variant="secondary" loading={busy === 'noshow'} onPress={() => act('noshow', () => api.noShow(b.id))} />
           ) : null}
-          <Button label="Cancelar e reembolsar o cliente" variant="ghost" loading={busy === 'cancel'} onPress={() => act('cancel', () => api.cancel(b.id))} />
+          {confirmCancel ? (
+            <View style={{ gap: space(3) }}>
+              <Notice tone="warn" title="Cancelar uma locação paga gera multa">
+                O cliente recebe todo o valor de volta e mais uma multa, descontada do seu saldo de repasses.
+              </Notice>
+              <Button label="Confirmar cancelamento" variant="danger" loading={busy === 'cancel'} onPress={() => act('cancel', () => api.cancel(b.id))} />
+              <Button label="Voltar" variant="ghost" onPress={() => setConfirmCancel(false)} />
+            </View>
+          ) : (
+            <Button label="Cancelar e reembolsar o cliente" variant="ghost" onPress={() => setConfirmCancel(true)} />
+          )}
         </View>
       ) : null}
       {isOwner && b.status === 'EM_ANDAMENTO' ? (

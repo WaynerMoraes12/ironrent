@@ -2,13 +2,15 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
 import { api } from '@/api/client';
-import type { Booking, Equipment } from '@/api/types';
+import type { AdminPhoto, Booking, Equipment } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
+import { ChargeContestCard } from '@/components/admin/ChargeContestCard';
 import { DisputeCard } from '@/components/admin/DisputeCard';
+import { PhotoReviewCard } from '@/components/admin/PhotoReviewCard';
 import { ReviewCard } from '@/components/admin/ReviewCard';
 import { Choice, Empty, ErrorText, Loading, Notice, RequireAuth, Screen, T } from '@/components/ui';
 
-type View = 'fila' | 'disputas';
+type View = 'fila' | 'fotos' | 'disputas';
 
 export default function AdminTab() {
   return (
@@ -23,15 +25,17 @@ function Inner() {
   const [view, setView] = useState<View>('fila');
   const [queue, setQueue] = useState<Equipment[] | null>(null);
   const [disputes, setDisputes] = useState<Booking[] | null>(null);
+  const [photos, setPhotos] = useState<AdminPhoto[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!user?.is_admin) return;
-    Promise.all([api.adminQueue(), api.disputes()])
-      .then(([q, d]) => {
+    Promise.all([api.adminQueue(), api.disputes(), api.pendingPhotos()])
+      .then(([q, d, p]) => {
         setQueue(q);
         setDisputes(d);
+        setPhotos(p);
       })
       .catch((e) => setError((e as Error).message));
   }, [user?.is_admin]);
@@ -43,7 +47,7 @@ function Inner() {
         <Empty title="Acesso restrito" text="Esta área é só para a equipe de moderação." />
       </Screen>
     );
-  if (queue === null || disputes === null) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
+  if (queue === null || disputes === null || photos === null) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
 
   const done = (msg: string) => {
     setMessage(msg);
@@ -61,6 +65,7 @@ function Inner() {
         }}
         options={[
           { value: 'fila', label: `Anúncios em análise (${queue.length})` },
+          { value: 'fotos', label: `Fotos novas (${photos.length})` },
           { value: 'disputas', label: `Disputas (${disputes.length})` },
         ]}
       />
@@ -73,8 +78,20 @@ function Inner() {
         ) : (
           <Empty title="Fila vazia" text="Nenhum anúncio esperando análise." />
         )
+      ) : view === 'fotos' ? (
+        photos.length ? (
+          photos.map((p) => <PhotoReviewCard key={p.photo.id} item={p} onDone={done} />)
+        ) : (
+          <Empty title="Nenhuma foto nova" text="Fotos enviadas em anúncios já aprovados aparecem aqui antes de irem ao ar." />
+        )
       ) : disputes.length ? (
-        disputes.map((b) => <DisputeCard key={b.id} b={b} onDone={done} />)
+        disputes.map((b) =>
+          b.charge_contest === 'ABERTA' ? (
+            <ChargeContestCard key={`c${b.id}`} b={b} onDone={done} />
+          ) : (
+            <DisputeCard key={b.id} b={b} onDone={done} />
+          ),
+        )
       ) : (
         <Empty title="Nenhuma disputa aberta" />
       )}

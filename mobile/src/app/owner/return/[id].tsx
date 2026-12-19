@@ -5,7 +5,8 @@ import { Image, StyleSheet, View } from 'react-native';
 import { api, type DamageInput } from '@/api/client';
 import type { Booking, PickedFile } from '@/api/types';
 import { Button, Choice, Divider, ErrorText, Field, Loading, Notice, RequireAuth, Row, Screen, T } from '@/components/ui';
-import { dateRange, money, parsePct, shortDate, today } from '@/lib/format';
+import { dateRange, money, parseBR, parsePct, shortDate, toBR, today } from '@/lib/format';
+import { checkReturnDate } from '@/lib/returns';
 import { pickPhoto } from '@/lib/pick';
 import { colors, radius, space } from '@/theme';
 
@@ -26,7 +27,7 @@ function Inner() {
   const router = useRouter();
   const [b, setB] = useState<Booking | null>(null);
   const [units, setUnits] = useState<UnitState[]>([]);
-  const [when, setWhen] = useState<'hoje' | 'combinada'>('hoje');
+  const [when, setWhen] = useState(() => toBR(today()));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [registered, setRegistered] = useState(false);
@@ -56,13 +57,13 @@ function Inner() {
     );
 
   const now = today();
-  const late = now > b.end_date;
-  const returnedDate = late && when === 'combinada' ? b.end_date : now;
+  const returnedDate = parseBR(when) ?? now;
+  const dateCheck = checkReturnDate(b, parseBR(when), now);
 
   const set = (i: number, patch: Partial<UnitState>) => setUnits((u) => u.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   const parsed = units.map((u) => (u.damaged === 'sim' ? parsePct(u.pct) : 0));
-  const invalid = parsed.some((p) => p === null);
+  const invalid = parsed.some((p) => p === null) || dateCheck.error !== null;
   const damageTotal = parsed.reduce<number>((sum, p) => sum + Math.round((b.declared_value_cents * (p ?? 0)) / 10000), 0);
 
   async function submit() {
@@ -108,19 +109,22 @@ function Inner() {
         </T>
       </View>
 
-      {late ? (
-        <Choice
-          label="Quando a máquina voltou?"
-          value={when}
-          onChange={setWhen}
-          options={[
-            { value: 'hoje', label: `Hoje (${shortDate(now)})` },
-            { value: 'combinada', label: `Na data combinada (${shortDate(b.end_date)})` },
-          ]}
-        />
+      <Field
+        label="Quando a máquina voltou?"
+        value={when}
+        onChangeText={setWhen}
+        placeholder="DD/MM/AAAA"
+        keyboardType="numbers-and-punctuation"
+        error={when ? dateCheck.error : null}
+        hint={`Data combinada: ${shortDate(b.end_date)}. Se registrar depois, use o dia em que ela realmente voltou.`}
+      />
+      {dateCheck.extraDays > 0 ? (
+        <Notice tone="warn">
+          {`${dateCheck.extraDays} dia(s) depois da data combinada: viram diárias extras para o cliente, que pode contestar em até 72 h. Seu repasse espera esse prazo.`}
+        </Notice>
       ) : null}
-      {late && when === 'hoje' ? (
-        <Notice tone="warn">Devolução depois da data combinada: os dias de atraso são cobrados do cliente como diárias extras.</Notice>
+      {dateCheck.unusedDays > 0 ? (
+        <Notice>{`Devolução ${dateCheck.unusedDays} dia(s) antes do combinado: essas diárias são devolvidas ao cliente.`}</Notice>
       ) : null}
 
       <T v="body">

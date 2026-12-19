@@ -70,7 +70,19 @@ export function OwnerPhotos({ eq, onChange }: { eq: Equipment; onChange: (eq: Eq
 
       {eq.photos.map((p, i) => (
         <View key={p.id} style={styles.card}>
-          {i === 0 ? <Badge label="Capa" tone="brand" /> : null}
+          <View style={styles.badges}>
+            {i === 0 ? <Badge label="Capa" tone="brand" /> : null}
+            {p.review_status === 'PENDENTE' ? <Badge label="Aguardando moderação" tone="warn" /> : null}
+            {p.review_status === 'RECUSADA' ? <Badge label="Recusada pela moderação" tone="bad" /> : null}
+          </View>
+          {p.review_status === 'PENDENTE' ? (
+            <T v="small">Os clientes veem esta foto depois que a moderação conferir que é a mesma máquina.</T>
+          ) : null}
+          {p.review_status === 'RECUSADA' ? (
+            <Notice tone="bad" title="Esta foto não aparece para os clientes">
+              {`${p.review_reason ?? ''} Remova e envie outra.`}
+            </Notice>
+          ) : null}
           <PhotoPair photo={p} />
           <View style={styles.controls}>
             <View style={{ flexGrow: 1 }}>
@@ -113,4 +125,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.superficie,
   },
   controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: space(3) },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
 });

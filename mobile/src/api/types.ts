@@ -15,6 +15,10 @@ export type DamageStatus = 'NENHUM' | 'PENDENTE' | 'ACEITO' | 'CONTESTADO' | 'DE
 export type MediaKind = 'VIDEO' | 'DOCUMENTO';
 /** FUNDO_BRANCO: fundo trocado e luz/cor ajustadas. AJUSTADA: só luz/cor (recorte não ficou confiável). */
 export type PhotoTreatment = 'FUNDO_BRANCO' | 'AJUSTADA';
+/** Foto nova de anúncio aprovado só aparece para clientes depois da moderação. */
+export type PhotoReview = 'PENDENTE' | 'APROVADA' | 'RECUSADA';
+/** Contestação de cobrança lançada pelo locador (não comparecimento, diárias extras). */
+export type ChargeContest = 'ABERTA' | 'MANTIDA' | 'REVERTIDA' | 'ENCERRADA';
 
 export interface User {
   id: number;
@@ -38,6 +42,15 @@ export interface Photo {
   treated_url: string;
   treatment: PhotoTreatment;
   use_treated: boolean;
+  review_status: PhotoReview;
+  review_reason: string | null;
+}
+
+export interface AdminPhoto {
+  equipment_id: number;
+  equipment_name: string;
+  owner_name: string;
+  photo: Photo;
 }
 
 export interface Window {
@@ -118,6 +131,13 @@ export interface Booking {
   damage_status: DamageStatus;
   damage_amount_cents: number;
   dispute_reason: string | null;
+  /** prazo para o cliente contestar a cobrança do locador; null = nada a contestar */
+  charge_contest_until: string | null;
+  charge_contest: ChargeContest | null;
+  charge_contest_reason: string | null;
+  unused_days: number;
+  unused_refund_cents: number;
+  owner_penalty_cents: number;
   damage_items: DamageItem[];
   created_at: string;
 }
