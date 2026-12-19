@@ -14,6 +14,15 @@ from .config import settings
 from .db import SessionLocal, engine
 
 
+class _NoSniffStatic(StaticFiles):
+    """Arquivo enviado por usuário nunca é interpretado como outro tipo (ex.: HTML) pelo navegador."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
 def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -39,7 +48,7 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
         app.include_router(r)
 
     settings.media_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
+    app.mount("/media", _NoSniffStatic(directory=settings.media_dir), name="media")
     return app
 
 

@@ -1,5 +1,5 @@
 # Ambiente de DEMONSTRAÇÃO local: contas demo com senha conhecida e portas só em localhost.
-# Para produção: ARGILA_ENV=production, ARGILA_SECRET forte e ARGILA_SEED_DEMO desligado.
+# Para produção: ARGILA_ENV=production, ARGILA_SECRET forte, ARGILA_CORS com a origem do app e ARGILA_SEED_DEMO desligado.
 services:
   api:
     build:

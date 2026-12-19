@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..deps import current_user, get_db
@@ -17,7 +18,11 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Este e-mail já está cadastrado.")
     user = User(email=email, name=data.name.strip(), password_hash=hash_password(data.password))
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:  # outro cadastro com o mesmo e-mail terminou antes
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este e-mail já está cadastrado.") from exc
     return TokenOut(token=create_token(user.id), user=UserOut.model_validate(user))
 
 

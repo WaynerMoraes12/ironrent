@@ -373,3 +373,21 @@ def test_busy_photo_queue_answers_503_instead_of_hanging(client, owner, use_segm
     r = send(client, owner, eq["id"])
     assert r.status_code == 503 and "tente de novo" in r.json()["detail"].lower()
     assert not any(settings.media_dir.iterdir())
+
+
+def test_failed_photo_save_leaves_no_orphan_files(client, owner, use_segmenter, monkeypatch):
+    from app.api import equipments
+    eq = create_equipment(client, owner)
+    real_write = equipments.write_media
+    calls = []
+
+    def failing_second(data, ext):
+        calls.append(1)
+        if len(calls) == 2:
+            raise OSError("disco cheio")
+        return real_write(data, ext)
+
+    monkeypatch.setattr(equipments, "write_media", failing_second)
+    with pytest.raises(OSError):
+        send(client, owner, eq["id"])
+    assert not any(settings.media_dir.iterdir())

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -47,7 +48,14 @@ def search(
     stmt = select(Equipment).where(Equipment.status == "APROVADO")
     for token in normalize(q).split():
         stmt = stmt.where(Equipment.search_text.contains(token, autoescape=True))
-    candidates = list(db.scalars(stmt.order_by(Equipment.id).limit(MAX_CANDIDATES)))
+    if lat is not None and lon is not None:
+        # Pré-ordena no banco por distância aproximada, para o teto de candidatos cortar os mais longe.
+        k = math.cos(math.radians(lat))
+        dlat, dlon = Equipment.lat - lat, (Equipment.lon - lon) * k
+        stmt = stmt.order_by(dlat * dlat + dlon * dlon, Equipment.id)
+    else:
+        stmt = stmt.order_by(Equipment.id)
+    candidates = list(db.scalars(stmt.limit(MAX_CANDIDATES)))
     if size:
         candidates = [eq for eq in candidates if classify(eq.declared_value_cents)[0] == size]
 

@@ -1,21 +1,24 @@
 from __future__ import annotations
 
 import threading
+from datetime import datetime as _datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..deps import current_user, get_db, optional_user
+from ..deps import current_user, get_db, get_now, optional_user
 from ..models import Equipment, EquipmentMedia, EquipmentPhoto, User
 from ..presenters import equipment_out, photo_out
 from ..schemas import EquipmentIn, EquipmentOut, EquipmentPatch, MediaOut, PhotoChoiceIn, PhotoOut
+from ..services import availability
 from ..services.media import delete_media, media_url, private_media_url, save_upload, write_media
 from ..services.photos import PhotoQueueBusy, PhotoRejected, treat_photo
 from ..services.segment import Segmenter, get_segmenter
 from ..services.verification import new_verification_code
 from ..text import normalize
+from ..timeutil import today_br
 
 router = APIRouter(prefix="/equipments", tags=["equipamentos"])
 
@@ -77,9 +80,19 @@ def get_equipment(eq_id: int, user: User | None = Depends(optional_user), db: Se
 
 
 @router.patch("/{eq_id}", response_model=EquipmentOut)
-def update_equipment(eq_id: int, data: EquipmentPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def update_equipment(
+    eq_id: int, data: EquipmentPatch, user: User = Depends(current_user), db: Session = Depends(get_db),
+    now: _datetime = Depends(get_now),
+):
     eq = get_owned(db, eq_id, user)
     changes = data.model_dump(exclude_unset=True, exclude_none=True)
+    if "units" in changes and changes["units"] < eq.units:
+        peak = availability.peak_booked(db, eq.id, today_br(now))
+        if changes["units"] < peak:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Há locações com {peak} unidade(s) ao mesmo tempo. O anúncio precisa de pelo menos {peak} unidade(s).",
+            )
     needs_review = any(k in REVIEW_FIELDS and getattr(eq, k) != v for k, v in changes.items())
     for key, value in changes.items():
         setattr(eq, key, value)
@@ -173,14 +186,20 @@ def upload_photo(
             raise HTTPException(
                 status.HTTP_409_CONFLICT, f"Limite de {settings.max_photos} fotos por anúncio. Remova uma para enviar outra."
             )
-        photo = EquipmentPhoto(
-            equipment_id=eq.id,
-            original_path=write_media(treated.original_jpeg, ".jpg"),
-            treated_path=write_media(treated.jpeg, ".jpg"),
-            treatment=treated.treatment,
-        )
-        db.add(photo)
-        db.commit()
+        written: list[str] = []
+        try:
+            written.append(write_media(treated.original_jpeg, ".jpg"))
+            written.append(write_media(treated.jpeg, ".jpg"))
+            photo = EquipmentPhoto(
+                equipment_id=eq.id, original_path=written[0], treated_path=written[1], treatment=treated.treatment
+            )
+            db.add(photo)
+            db.commit()
+        except BaseException:
+            db.rollback()
+            for name in written:  # nada de arquivo sem registro no banco
+                delete_media(name)
+            raise
     return photo_out(photo)
 
 
@@ -207,15 +226,11 @@ def delete_photo(eq_id: int, photo_id: int, user: User = Depends(current_user), 
 
 # ---------- Disponibilidade ----------
 from datetime import date as _date  # noqa: E402
-from datetime import datetime as _datetime  # noqa: E402
 
 from fastapi import Query  # noqa: E402
 
-from ..deps import get_now  # noqa: E402
 from ..models import AvailabilityWindow, Booking  # noqa: E402
 from ..schemas import CalendarDay, WindowIn  # noqa: E402
-from ..services import availability  # noqa: E402
-from ..timeutil import today_br  # noqa: E402
 
 
 @router.post("/{eq_id}/windows", response_model=EquipmentOut, status_code=status.HTTP_201_CREATED)

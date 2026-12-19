@@ -219,12 +219,16 @@ def no_show(db: Session, b: Booking, user: User, now: datetime) -> Booking:
     return b
 
 
-def _apply_return(db: Session, b: Booking, returned: date, now: datetime) -> None:
-    """Registra a data de devolução e cobra diárias extras, se houver."""
+def _check_return_date(b: Booking, returned: date, now: datetime) -> None:
     if returned < b.start_date:
         raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "A devolução não pode ser antes do início da locação.")
     if returned > today_br(now):
         raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "A data de devolução não pode estar no futuro.")
+
+
+def _apply_return(db: Session, b: Booking, returned: date, now: datetime) -> None:
+    """Registra a data de devolução e cobra diárias extras, se houver. Chamar depois da transição de status."""
+    _check_return_date(b, returned, now)
     b.returned_date = returned
     b.returned_at = now
     extra = max(0, (returned - b.end_date).days)
@@ -251,6 +255,7 @@ def register_return(db: Session, b: Booking, user: User, items: list, returned_d
         raise _fail(status.HTTP_409_CONFLICT, "Só locações em andamento podem ter a devolução registrada.")
     damage_svc.validate_items(b, items)
     returned = returned_date or today_br(now)
+    _check_return_date(b, returned, now)
     amount = damage_svc.amount_for(b, [it.pct_bps for it in items])
     transition(db, b, ("EM_ANDAMENTO",), "CONCLUIDA" if amount == 0 else "DEVOLVIDA")
     _apply_return(db, b, returned, now)
@@ -296,13 +301,17 @@ def resolve_dispute(db: Session, b: Booking, items: list, returned_date: date | 
     if b.status != "EM_DISPUTA":
         raise _fail(status.HTTP_409_CONFLICT, "Esta locação não está em disputa.")
     damage_svc.validate_items(b, items)
-    if b.returned_date is None:  # disputa aberta pelo cliente sem devolução registrada
+    needs_return = b.returned_date is None  # disputa aberta pelo cliente sem devolução registrada
+    if needs_return:
         if returned_date is None:
             raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "Informe a data em que o equipamento foi devolvido.")
+        _check_return_date(b, returned_date, now)
+    amount = damage_svc.amount_for(b, [it.pct_bps for it in items])
+    # A transição atômica vem antes de qualquer cobrança: decisão repetida ou concorrente não cobra de novo.
+    transition(db, b, ("EM_DISPUTA",), "CONCLUIDA")
+    if needs_return:
         _apply_return(db, b, returned_date, now)
     damage_svc.replace_items(b, items)
-    amount = damage_svc.amount_for(b, [it.pct_bps for it in items])
-    transition(db, b, ("EM_DISPUTA",), "CONCLUIDA")
     _conclude(db, b, amount, "DECIDIDO" if amount or b.damage_status == "CONTESTADO" else "NENHUM")
     db.commit()
     return b

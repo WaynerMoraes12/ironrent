@@ -36,6 +36,19 @@ def occupying(db: Session, equipment_id: int, today: date, exclude_booking_id: i
     return spans
 
 
+def peak_booked(db: Session, equipment_id: int, today: date) -> int:
+    """Maior número de unidades ocupadas ao mesmo tempo, de hoje em diante."""
+    events: list[tuple[int, int]] = []
+    for s, e, units in occupying(db, equipment_id, today):
+        if e >= today.toordinal():
+            events += [(max(s, today.toordinal()), units), (e + 1, -units)]
+    peak = current = 0
+    for _, delta in sorted(events):  # no mesmo dia, saídas (negativas) contam antes das entradas
+        current += delta
+        peak = max(peak, current)
+    return peak
+
+
 def windows_of(eq: Equipment) -> list[tuple[int, int]]:
     return [(w.start_date.toordinal(), w.end_date.toordinal()) for w in eq.windows]
 

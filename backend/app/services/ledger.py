@@ -12,6 +12,8 @@ from ..models import Booking, LedgerEntry
 
 
 def _add(db: Session, booking: Booking, user_id: int | None, kind: str, amount: int, available: bool = True) -> None:
+    if amount == 0:
+        return  # lançamento de R$ 0 só polui o extrato
     db.add(LedgerEntry(booking_id=booking.id, user_id=user_id, kind=kind, amount_cents=amount, available=available))
 
 

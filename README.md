@@ -140,7 +140,7 @@ Todas usam a senha `demo1234`.
 | `locadora1@argila.dev`, `locadora2@argila.dev`, `locadora3@argila.dev` | locadoras |
 | `cliente1@argila.dev`, `cliente2@argila.dev` | clientes |
 
-O seed se recusa a rodar com `ARGILA_ENV=production`. Em produção, defina `ARGILA_SECRET` com 32 caracteres aleatórios ou mais.
+O seed se recusa a rodar com `ARGILA_ENV=production`. Em produção, defina `ARGILA_SECRET` com 32 caracteres aleatórios ou mais e `ARGILA_CORS` com a origem do app (sem `*`).
 
 ### Testes
 

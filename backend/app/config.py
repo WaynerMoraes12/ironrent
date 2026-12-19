@@ -83,6 +83,8 @@ def validate_settings(cfg: Settings) -> None:
     """Falha na inicialização se a configuração de produção for insegura."""
     if cfg.env == "production" and (cfg.secret_key == DEV_SECRET or len(cfg.secret_key) < 32):
         raise RuntimeError("Defina ARGILA_SECRET com pelo menos 32 caracteres aleatórios em produção.")
+    if cfg.env == "production" and "*" in cfg.cors_origins:
+        raise RuntimeError("Em produção, defina ARGILA_CORS com as origens do app (ex.: https://argila.app), sem '*'.")
 
 
 settings = Settings()

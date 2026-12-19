@@ -14,7 +14,8 @@ import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+import numpy as np
+from PIL import Image, ImageOps
 
 from .. import engine
 from ..config import settings
@@ -56,10 +57,15 @@ def _open(data: bytes) -> Image.Image:
         if img.format == "JPEG" and max(w, h) > ORIGINAL_MAX_SIDE:
             k = ORIGINAL_MAX_SIDE / max(w, h)
             img.draft("RGB", (max(1, int(w * k)), max(1, int(h * k))))  # decodifica já reduzido
-        img = ImageOps.exif_transpose(img).convert("RGB")
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ("I", "I;16", "I;16B", "I;16L", "I;16N"):  # cinza 16 bits: reduz para 8 sem estourar
+            img = Image.fromarray((np.asarray(img, dtype=np.uint32) >> 8).clip(0, 255).astype(np.uint8), "L")
+        img = img.convert("RGB")
         img.info = {}  # nada de EXIF/GPS/XMP daqui em diante
         return _fit(img, ORIGINAL_MAX_SIDE)
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, SyntaxError) as exc:
+    except PhotoRejected:
+        raise
+    except Exception as exc:  # arquivo malformado pode estourar ValueError, struct.error etc. no decodificador
         raise PhotoRejected("Não foi possível abrir a imagem. Envie uma foto JPG, PNG ou WEBP.") from exc
 
 
