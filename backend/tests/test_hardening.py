@@ -31,15 +31,20 @@ class _CountingProvider:
         self.inner = SimulatedProvider()
         self.charges = 0
 
-    def charge(self, *a):
+    is_async = False
+
+    def create_charge(self, **kw):
         self.charges += 1
-        return self.inner.charge(*a)
+        return self.inner.create_charge(**kw)
+
+    def cancel_charge(self, charge_id):
+        return None
 
     def refund(self, *a):
         return self.inner.refund(*a)
 
-    def payout(self, *a):
-        return self.inner.payout(*a)
+    def transfer(self, **kw):
+        return self.inner.transfer(**kw)
 
 
 def test_stale_dispute_resolution_does_not_charge_again(client, db, clock, owner, customer, admin, eq, monkeypatch):

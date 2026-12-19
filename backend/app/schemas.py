@@ -232,6 +232,8 @@ class BookingOut(BaseModel):
     owner_penalty_cents: int = 0
     owner_penalty_paid_cents: int = 0  # quanto da multa já chegou ao cliente (o resto espera o saldo do locador)
     owner_net_cents: int = 0  # o que o locador recebe de fato, depois de reembolsos e multa
+    payment_url: str | None = None  # página de pagamento do gateway, enquanto a pré-reserva espera
+    charge_requests: list["ChargeRequestOut"] = []  # cobranças depois da reserva (diárias extras, dano)
     damage_items: list[DamageItemOut]
     created_at: datetime
 
@@ -326,3 +328,32 @@ class LeadOut(BaseModel):
 
 class LeadStatusIn(BaseModel):
     status: LeadStatus
+
+
+# ---------- Pagamentos ----------
+class ChargeRequestOut(BaseModel):
+    id: int
+    kind: str  # DIARIAS_EXTRAS | DANO
+    amount_cents: int
+    status: str  # PENDENTE | PAGA | CANCELADA | ESTORNADA
+    payment_url: str | None
+
+
+class PayoutOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    kind: str  # SAQUE | MULTA
+    amount_cents: int
+    status: str  # AGUARDANDO_CHAVE | PENDENTE | CONCLUIDO | FALHOU
+    pix_key: str | None
+    fail_reason: str | None
+    booking_id: int | None
+    created_at: datetime
+    done_at: datetime | None
+
+
+class WithdrawalIn(BaseModel):
+    amount_cents: int = Field(ge=0, le=10**12)
+
+
+BookingOut.model_rebuild()

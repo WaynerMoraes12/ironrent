@@ -37,6 +37,12 @@ class Settings:
     mail_from: str = os.environ.get("IRONRENT_MAIL_FROM", "IronRent <nao-responda@ironrent.com.br>")
     admin_email: str = os.environ.get("IRONRENT_ADMIN_EMAIL", "")  # recebe os contatos novos
     password_reset_minutes: int = 60
+    # Pagamento: "simulated" (demonstração) ou "asaas" (gateway real; sandbox ou produção).
+    payments: str = os.environ.get("IRONRENT_PAYMENTS", "simulated")
+    asaas_api_key: str = os.environ.get("ASAAS_API_KEY", "")
+    asaas_env: str = os.environ.get("ASAAS_ENV", "sandbox")
+    asaas_webhook_token: str = os.environ.get("ASAAS_WEBHOOK_TOKEN", "")  # 32+ caracteres
+    min_withdrawal_cents: int = 100  # R$ 1,00
 
     # Margem da plataforma por porte (valor declarado do equipamento): quanto mais cara a máquina, menor.
     # Cada locação guarda a taxa do dia da reserva; mudar aqui só vale para as novas.
@@ -109,6 +115,15 @@ def validate_settings(cfg: Settings) -> None:
         raise RuntimeError("Defina IRONRENT_SECRET com pelo menos 32 caracteres aleatórios em produção.")
     if cfg.env == "production" and "*" in cfg.cors_origins:
         raise RuntimeError("Em produção, defina IRONRENT_CORS com as origens do app (ex.: https://ironrent.app), sem '*'.")
+    if cfg.payments not in ("simulated", "asaas"):
+        raise RuntimeError("IRONRENT_PAYMENTS deve ser simulated ou asaas.")
+    if cfg.payments == "asaas":
+        if not cfg.asaas_api_key:
+            raise RuntimeError("Com IRONRENT_PAYMENTS=asaas, defina ASAAS_API_KEY.")
+        if cfg.asaas_env not in ("sandbox", "production"):
+            raise RuntimeError("ASAAS_ENV deve ser sandbox ou production.")
+        if len(cfg.asaas_webhook_token) < 32:
+            raise RuntimeError("Defina ASAAS_WEBHOOK_TOKEN com pelo menos 32 caracteres (o mesmo do painel do Asaas).")
 
 
 settings = Settings()

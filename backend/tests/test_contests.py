@@ -158,27 +158,48 @@ def test_early_return_refunds_unused_days(client, db, clock, owner, customer, eq
 
 
 class _PayoutSpy:
+    is_async = False
+
     def __init__(self):
         from app.payments.simulated import SimulatedProvider
 
         self.inner, self.payouts = SimulatedProvider(), []
 
-    def charge(self, *a):
-        return self.inner.charge(*a)
+    def create_charge(self, **kw):
+        return self.inner.create_charge(**kw)
+
+    def cancel_charge(self, charge_id):
+        return self.inner.cancel_charge(charge_id)
 
     def refund(self, *a):
         return self.inner.refund(*a)
 
-    def payout(self, user_id, amount):
-        self.payouts.append(amount)
-        return self.inner.payout(user_id, amount)
+    def transfer(self, **kw):
+        self.payouts.append(kw["amount_cents"])
+        return self.inner.transfer(**kw)
+
+
+def _use(monkeypatch, spy):
+    """O provedor vale para a locação e para os repasses por PIX."""
+    from app.services import booking as svc
+    from app.services import payouts
+
+    monkeypatch.setattr(svc, "get_provider", lambda: spy)
+    monkeypatch.setattr(payouts, "get_provider", lambda: spy)
+
+
+def _customer_pix(client, customer):
+    """A multa chega ao cliente por PIX: sem chave, ela espera."""
+    r = client.patch("/me", headers=auth(customer), json={"pix_key": "52998224725", "pix_key_type": "CPF"})
+    assert r.status_code == 200, r.text
 
 
 def test_penalty_paid_to_customer_only_from_what_the_owner_has(client, db, owner, customer, eq, monkeypatch):
     from app.services import booking as svc
 
     spy = _PayoutSpy()
-    monkeypatch.setattr(svc, "get_provider", lambda: spy)
+    _use(monkeypatch, spy)
+    _customer_pix(client, customer)
     b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
     r = post(client, owner, f"/bookings/{b['id']}/cancel")  # locador sem saldo nenhum
     penalty = r.json()["owner_penalty_cents"]
@@ -202,7 +223,8 @@ def test_penalty_is_paid_at_once_when_the_owner_has_balance(client, db, clock, o
     clock.set("2027-03-03T18:00:00")
     post(client, owner, f"/bookings/{done['id']}/return", json={"items": [], "returned_date": "2027-03-03"})
     spy = _PayoutSpy()
-    monkeypatch.setattr(svc, "get_provider", lambda: spy)
+    _use(monkeypatch, spy)
+    _customer_pix(client, customer)
     b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
     penalty = post(client, owner, f"/bookings/{b['id']}/cancel").json()["owner_penalty_cents"]
     assert spy.payouts == [penalty]
@@ -248,8 +270,8 @@ class _RefundSpy(_PayoutSpy):
         super().__init__()
         self.charges, self.refunds, self.refund_ok = [], [], refund_ok
 
-    def charge(self, *a):
-        r = self.inner.charge(*a)
+    def create_charge(self, **kw):
+        r = self.inner.create_charge(**kw)
         self.charges.append(r.id)
         return r
 
@@ -273,7 +295,8 @@ def test_pending_penalty_reaches_the_customer_as_the_owner_earns(client, db, clo
     from app.services import booking as svc
 
     spy = _PayoutSpy()
-    monkeypatch.setattr(svc, "get_provider", lambda: spy)
+    _use(monkeypatch, spy)
+    _customer_pix(client, customer)
     big = approved_equipment(client, owner, admin, declared_value_cents=20_000_000, daily_rate_cents=RATE)
     small = approved_equipment(client, owner, admin, name="Compactador", declared_value_cents=1_000_000, daily_rate_cents=10_000)
     b = paid_booking(client, customer, big["id"], start="2027-03-20", end="2027-03-22")
@@ -306,7 +329,7 @@ def test_extra_days_are_refunded_against_the_extra_charge(client, clock, owner, 
     from app.services import booking as svc
 
     spy = _RefundSpy()
-    monkeypatch.setattr(svc, "get_provider", lambda: spy)
+    _use(monkeypatch, spy)
     b = late_return(client, clock, owner, customer, eq)
     extra_payment = spy.charges[-1]
     post(client, customer, f"/bookings/{b['id']}/contest-charge", json={"reason": "Devolvi no dia 12"})

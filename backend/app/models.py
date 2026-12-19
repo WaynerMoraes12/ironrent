@@ -22,6 +22,7 @@ class User(Base):
     pix_key_type: Mapped[str | None] = mapped_column(String(8), nullable=True)  # CPF|CNPJ|EMAIL|PHONE|EVP
     # Sobe a cada troca de senha: tokens antigos deixam de valer.
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    provider_customer_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # cadastro no gateway
 
 
 class Lead(Base):
@@ -145,6 +146,10 @@ class Booking(Base):
     term_accepted_at: Mapped[datetime] = mapped_column(UTCDateTime)
     expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Link de pagamento do gateway enquanto a cobrança está pendente.
+    payment_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Pagamento que chegou sem vaga (ou depois de cancelada) e foi devolvido.
+    payment_refunded_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     returned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     returned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -181,6 +186,50 @@ class DamageItem(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     photo_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
     booking: Mapped[Booking] = relationship(back_populates="damage_items")
+
+
+class ChargeRequest(Base):
+    """Cobrança feita depois da reserva (diárias extras, dano). Com gateway, o cliente paga por um link;
+    enquanto ela estiver pendente, o repasse daquela locação espera."""
+
+    __tablename__ = "charge_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # DIARIAS_EXTRAS | DANO
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
+    payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    payment_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="PENDENTE")  # PENDENTE | PAGA | CANCELADA
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class Payout(Base):
+    """Dinheiro que sai da plataforma por PIX: saque do locador ou multa paga ao cliente."""
+
+    __tablename__ = "payouts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    booking_id: Mapped[int | None] = mapped_column(ForeignKey("bookings.id"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # SAQUE | MULTA
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
+    pix_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    pix_key_type: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    transfer_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # AGUARDANDO_CHAVE (sem chave PIX) | PENDENTE | CONCLUIDO | FALHOU
+    status: Mapped[str] = mapped_column(String(16), default="PENDENTE", index=True)
+    fail_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    done_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class WebhookEvent(Base):
+    """Eventos do gateway já processados: a entrega é "pelo menos uma vez"."""
+
+    __tablename__ = "webhook_events"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    event: Mapped[str] = mapped_column(String(60))
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
 class LedgerEntry(Base):

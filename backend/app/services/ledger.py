@@ -30,16 +30,16 @@ def record_refund(db: Session, booking: Booking, subtotal: int, fee: int, payout
     _add(db, booking, owner_id, "PAYOUT", -payout, available=False)
 
 
-def record_damage(db: Session, booking: Booking, amount: int, owner_id: int) -> None:
-    """Dano vai 100% ao locador, sem taxa da plataforma."""
+def record_damage(db: Session, booking: Booking, amount: int, owner_id: int, available: bool = True) -> None:
+    """Dano vai 100% ao locador, sem taxa da plataforma. Cobrado por link, o crédito espera o pagamento."""
     _add(db, booking, booking.customer_id, "DAMAGE_CHARGE", -amount)
-    _add(db, booking, owner_id, "DAMAGE_CREDIT", amount)
+    _add(db, booking, owner_id, "DAMAGE_CREDIT", amount, available=available)
 
 
 def release_payouts(db: Session, booking: Booking) -> None:
     db.execute(
         update(LedgerEntry)
-        .where(LedgerEntry.booking_id == booking.id, LedgerEntry.kind == "PAYOUT")
+        .where(LedgerEntry.booking_id == booking.id, LedgerEntry.kind.in_(("PAYOUT", "DAMAGE_CREDIT")))
         .values(available=True)
     )
 
@@ -48,11 +48,14 @@ def balance(db: Session, user_id: int) -> dict:
     def total(*conds) -> int:
         return int(db.scalar(select(func.coalesce(func.sum(LedgerEntry.amount_cents), 0)).where(LedgerEntry.user_id == user_id, *conds)))
 
+    from .payouts import withdrawn_cents
+
     return {
-        "pending_cents": total(LedgerEntry.kind == "PAYOUT", LedgerEntry.available.is_(False)),
+        "pending_cents": total(LedgerEntry.kind.in_(("PAYOUT", "DAMAGE_CREDIT")), LedgerEntry.available.is_(False)),
+        # o que já foi sacado (ou está saindo) não fica disponível de novo
         "available_cents": total(
             LedgerEntry.kind.in_(("PAYOUT", "DAMAGE_CREDIT", "OWNER_PENALTY")), LedgerEntry.available.is_(True)
-        ),
+        ) - withdrawn_cents(db, user_id),
     }
 
 
@@ -68,10 +71,10 @@ def record_owner_penalty(db: Session, booking: Booking, amount: int, collected: 
     _add(db, booking, booking.customer_id, "COMPENSATION", amount - collected, available=False)
 
 
-def pay_pending_compensations(db: Session, owner_id: int) -> list[tuple[int, int]]:
+def pay_pending_compensations(db: Session, owner_id: int) -> list[tuple[int, int, int]]:
     """Multas pendentes do locador viram pagamento ao cliente na medida em que o saldo dele cobre a dívida.
 
-    Devolve [(cliente, valor)] a pagar agora. O saldo do locador já tem a multa inteira descontada,
+    Devolve [(cliente, locação, valor)] a pagar agora. O saldo do locador já tem a multa inteira descontada,
     então pagar o cliente não mexe no saldo dele.
     """
     from ..models import Equipment
@@ -86,7 +89,7 @@ def pay_pending_compensations(db: Session, owner_id: int) -> list[tuple[int, int
         return []
     debt = max(0, -balance(db, owner_id)["available_cents"])
     payable = sum(r.amount_cents for r in rows) - debt
-    paid: list[tuple[int, int]] = []
+    paid: list[tuple[int, int, int]] = []
     for r in rows:
         if payable <= 0:
             break
@@ -97,7 +100,7 @@ def pay_pending_compensations(db: Session, owner_id: int) -> list[tuple[int, int
             r.amount_cents -= x
             db.add(LedgerEntry(booking_id=r.booking_id, user_id=r.user_id, kind="COMPENSATION", amount_cents=x, available=True))
         payable -= x
-        paid.append((r.user_id, x))
+        paid.append((r.user_id, r.booking_id, x))
     return paid
 
 

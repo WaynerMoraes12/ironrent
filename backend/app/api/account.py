@@ -14,10 +14,11 @@ from .. import mail
 from ..br import normalize_phone, normalize_pix, only_digits, valid_cpf_cnpj
 from ..config import settings
 from ..deps import current_user, get_db, get_now
-from ..models import PasswordReset, User
+from ..models import PasswordReset, Payout, User
 from ..ratelimit import by_ip
-from ..schemas import ForgotIn, ProfileIn, ResetIn, UserOut
+from ..schemas import ForgotIn, PayoutOut, ProfileIn, ResetIn, UserOut, WithdrawalIn
 from ..security import hash_password
+from ..services import payouts
 
 router = APIRouter(tags=["conta"])
 
@@ -32,8 +33,11 @@ def get_profile(user: User = Depends(current_user)):
 
 
 @router.patch("/me", response_model=UserOut)
-def update_profile(data: ProfileIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def update_profile(
+    data: ProfileIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now),
+):
     sent = data.model_fields_set
+    old_pix = (user.pix_key, user.pix_key_type)
     if "name" in sent and data.name is not None:
         user.name = data.name.strip()
     if "phone" in sent:
@@ -58,7 +62,20 @@ def update_profile(data: ProfileIn, user: User = Depends(current_user), db: Sess
             except ValueError as exc:
                 raise _unprocessable(str(exc)) from exc
     db.commit()
+    if user.pix_key and (user.pix_key, user.pix_key_type) != old_pix:
+        payouts.retry_waiting(db, user, now)  # multa que esperava a chave PIX sai agora
     return user
+
+
+@router.get("/me/withdrawals", response_model=list[PayoutOut])
+def list_payouts(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Saques (locador) e multas recebidas (cliente), do mais novo ao mais antigo."""
+    return list(db.scalars(select(Payout).where(Payout.user_id == user.id).order_by(Payout.id.desc()).limit(200)))
+
+
+@router.post("/me/withdrawals", response_model=PayoutOut, status_code=status.HTTP_201_CREATED)
+def withdraw(data: WithdrawalIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    return payouts.request_withdrawal(db, user, data.amount_cents, now)
 
 
 def _token_hash(token: str) -> str:

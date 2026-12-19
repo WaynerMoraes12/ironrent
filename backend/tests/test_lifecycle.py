@@ -206,16 +206,23 @@ def test_damage_photo_upload(client, clock, owner, customer, eq):
 
 
 class _DecliningProvider:
+    from app.payments.provider import Charge as _C
     from app.payments.provider import PaymentResult as _R
+    from app.payments.provider import Transfer as _T
 
-    def charge(self, amount_cents, method, card_number):
-        return self._R(False, "", "Cobrança recusada (simulação).")
+    is_async = False
+
+    def create_charge(self, **kw):
+        return self._C("", "RECUSADA", message="Cobrança recusada (simulação).")
+
+    def cancel_charge(self, charge_id):
+        return None
 
     def refund(self, payment_id, amount_cents):
         return self._R(True, "r", "ok")
 
-    def payout(self, user_id, amount_cents):
-        return self._R(True, "p", "ok")
+    def transfer(self, **kw):
+        return self._T("t", "CONCLUIDO")
 
 
 def test_declined_damage_charge_keeps_state(client, db, clock, owner, customer, eq, monkeypatch):
