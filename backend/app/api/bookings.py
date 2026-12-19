@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..deps import current_user, get_db, get_now
 from ..models import Booking, Equipment, User
 from ..presenters import booking_out
+from ..ratelimit import by_user
 from ..schemas import BalanceOut, BookingIn, BookingOut, PayIn
 from ..services import availability, ledger
 from ..services import booking as svc
@@ -22,7 +23,7 @@ def terms():
     return {"version": TERM_VERSION, "text": TERM_TEXT}
 
 
-@router.post("/bookings", response_model=BookingOut, status_code=status.HTTP_201_CREATED)
+@router.post("/bookings", response_model=BookingOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(by_user("booking"))])
 def create_booking(data: BookingIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
     return booking_out(svc.create(db, data, user, now))
 
@@ -93,7 +94,10 @@ def register_return(
     return booking_out(svc.register_return(db, b, user, data.items, data.returned_date, now))
 
 
-@router.post("/bookings/{booking_id}/damage-photos", status_code=status.HTTP_201_CREATED, response_model=BookingOut)
+@router.post(
+    "/bookings/{booking_id}/damage-photos", status_code=status.HTTP_201_CREATED, response_model=BookingOut,
+    dependencies=[Depends(by_user("upload"))],
+)
 def damage_photo(
     booking_id: int,
     unit_index: int = Form(...),

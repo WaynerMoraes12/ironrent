@@ -31,7 +31,8 @@ class Base(DeclarativeBase):
 
 def make_engine(url: str | None = None):
     url = url or settings.database_url
-    kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
+    # timeout: espera até 15 s pela trava de escrita do SQLite antes de desistir ("database is locked" → 503)
+    kwargs = {"connect_args": {"check_same_thread": False, "timeout": 15}} if url.startswith("sqlite") else {}
     return create_engine(url, **kwargs)
 
 

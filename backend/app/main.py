@@ -4,7 +4,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import OperationalError
 
 from . import migrate
 from .services import segment
@@ -41,6 +43,15 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    @app.exception_handler(OperationalError)
+    async def busy_database(_request, exc: OperationalError):
+        if "locked" in str(exc.orig).lower() or "busy" in str(exc.orig).lower():
+            return JSONResponse(
+                {"detail": "Servidor ocupado agora. Tente de novo em alguns segundos."}, status_code=503,
+                headers={"Retry-After": "2"},
+            )
+        raise exc
+
     for r in (
         health.router, auth.router, meta.router, search.router, equipments.router, bookings.router, admin.router,
         private_media.router,

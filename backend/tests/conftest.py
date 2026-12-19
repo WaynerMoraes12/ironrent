@@ -31,6 +31,15 @@ class Clock:
         self.now = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def fresh_rate_limits():
+    from app.ratelimit import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
+
+
 @pytest.fixture
 def clock() -> Clock:
     return Clock()

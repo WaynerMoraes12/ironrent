@@ -44,6 +44,16 @@ class Settings:
     no_show_grace_hours: int = 24
     max_calendar_days: int = 180
 
+    # Limites de requisição: nome → (tentativas, janela em segundos).
+    rate_limits: dict = field(
+        default_factory=lambda: {
+            "login": (10, 60),  # por IP
+            "register": (10, 3600),  # por IP
+            "upload": (30, 60),  # por usuário: vídeos, documentos e fotos
+            "booking": (20, 60),  # por usuário
+        }
+    )
+
     # Provas de posse por anúncio (cada vídeo pode ter até 200 MB).
     max_videos: int = 3
     max_documents: int = 10

@@ -12,6 +12,7 @@ from ..deps import current_user, get_db, get_now, optional_user
 from ..models import Equipment, EquipmentMedia, EquipmentPhoto, User
 from ..presenters import equipment_out, photo_out
 from ..schemas import EquipmentIn, EquipmentOut, EquipmentPatch, MediaOut, PhotoChoiceIn, PhotoOut
+from ..ratelimit import by_user
 from ..services import availability
 from ..services.media import delete_media, media_url, private_media_url, save_upload, write_media
 from ..services.photos import PhotoQueueBusy, PhotoRejected, treat_photo
@@ -106,7 +107,7 @@ def update_equipment(
     return equipment_out(eq, reveal_private=True)
 
 
-@router.post("/{eq_id}/media", response_model=MediaOut, status_code=status.HTTP_201_CREATED)
+@router.post("/{eq_id}/media", response_model=MediaOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(by_user("upload"))])
 def upload_media(
     eq_id: int,
     kind: str = Form(...),
@@ -156,7 +157,7 @@ def _owned_photo(db: Session, eq: Equipment, photo_id: int) -> EquipmentPhoto:
     return photo
 
 
-@router.post("/{eq_id}/photos", response_model=PhotoOut, status_code=status.HTTP_201_CREATED)
+@router.post("/{eq_id}/photos", response_model=PhotoOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(by_user("upload"))])
 def upload_photo(
     eq_id: int,
     file: UploadFile = File(...),

@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..deps import current_user, get_db
+from ..ratelimit import by_ip
 from ..models import User
 from ..schemas import LoginIn, RegisterIn, TokenOut, UserOut
 from ..security import create_token, hash_password, verify_password
@@ -11,7 +12,7 @@ from ..security import create_token, hash_password, verify_password
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(by_ip("register"))])
 def register(data: RegisterIn, db: Session = Depends(get_db)):
     email = data.email.lower()
     if db.scalar(select(User).where(User.email == email)):
@@ -26,7 +27,7 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     return TokenOut(token=create_token(user.id), user=UserOut.model_validate(user))
 
 
-@router.post("/login", response_model=TokenOut)
+@router.post("/login", response_model=TokenOut, dependencies=[Depends(by_ip("login"))])
 def login(data: LoginIn, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == data.email.lower()))
     if user is None or not verify_password(data.password, user.password_hash):
