@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,27 @@ router = APIRouter(tags=["contatos"])
 def create_lead(data: LeadIn, db: Session = Depends(get_db), now: datetime = Depends(get_now)):
     svc.create(db, data, now)
     return {"ok": True}  # mesmo para robô: ele não descobre que foi barrado
+
+
+class _TokenIn(BaseModel):
+    token: str = Field(min_length=3, max_length=80)
+
+
+@router.post("/leads/confirm", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(by_ip("lead"))])
+def confirm_alert(data: _TokenIn, db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    lead = svc.lead_from_token(db, data.token)
+    if lead.confirmed_at is None:
+        lead.confirmed_at = now
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/leads/unsubscribe", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(by_ip("lead"))])
+def unsubscribe_alert(data: _TokenIn, db: Session = Depends(get_db)):
+    lead = svc.lead_from_token(db, data.token)
+    lead.status = "DESCARTADO"
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _query(kind: LeadKind | None, lead_status: LeadStatus | None):

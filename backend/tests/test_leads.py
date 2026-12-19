@@ -101,15 +101,19 @@ def test_csv_export_escapes_formulas(client, admin, customer):
     assert values["Telefone"] == "'+5511987654321"  # telefone também começa com +
 
 
-def _alert(client, machine: str, where: tuple[float, float], email: str) -> None:
+def _alert(client, machine: str, where: tuple[float, float], email: str, outbox=None) -> None:
     r = client.post("/leads", json=lead(kind="ALERTA", machine=machine, lat=where[0], lon=where[1], email=email, source="busca"))
     assert r.status_code == 201, r.text
+    if outbox is not None:  # confirma pelo link do e-mail
+        token = _confirm_link_token(outbox, "/confirmar-alerta?token=")
+        assert client.post("/leads/confirm", json={"token": token}).status_code == 204
+        outbox.clear()
 
 
 def test_approval_notifies_matching_alerts_once(client, owner, admin, outbox, db):
-    _alert(client, "rolo compactador", CAMPINAS, "perto@teste.dev")  # ~85 km de SP
-    _alert(client, "Rolo Compactador", CURITIBA, "longe@teste.dev")  # ~340 km
-    _alert(client, "guindaste", SP, "outra@teste.dev")
+    _alert(client, "rolo compactador", CAMPINAS, "perto@teste.dev", outbox)  # ~85 km de SP
+    _alert(client, "Rolo Compactador", CURITIBA, "longe@teste.dev", outbox)  # ~340 km
+    _alert(client, "guindaste", SP, "outra@teste.dev", outbox)
     approved_equipment(client, owner, admin, name="Rolo compactador liso 11 t", category="Rolo", lat=SP[0], lon=SP[1])
     notified = sorted(m.to for m in outbox if "disponível" in m.subject)
     assert notified == ["perto@teste.dev"]
@@ -124,8 +128,59 @@ def test_approval_notifies_matching_alerts_once(client, owner, admin, outbox, db
 
 
 def test_approval_accent_insensitive_match(client, owner, admin, outbox):
-    _alert(client, "maquina de solda", SP, "solda@teste.dev")
+    _alert(client, "maquina de solda", SP, "solda@teste.dev", outbox)
     eq = create_equipment(client, owner, name="Máquina de solda 400 A", category="Solda")
     upload(client, owner, eq["id"])
     assert client.post(f"/admin/equipments/{eq['id']}/approve", headers=auth(admin)).status_code == 200
     assert [m.to for m in outbox if "disponível" in m.subject] == ["solda@teste.dev"]
+
+
+def _confirm_link_token(outbox, path: str) -> str:
+    msg = next(m for m in outbox if path in m.text)
+    return msg.text.split(path, 1)[1].split()[0]
+
+
+def test_alert_requires_email_confirmation_without_user_text(client, owner, admin, outbox):
+    r = client.post("/leads", json=lead(kind="ALERTA", name="Visite http://golpe.example", machine="rolo GANHE DINHEIRO",
+                                        city="http://golpe.example", lat=SP[0], lon=SP[1], email="vitima@teste.dev"))
+    assert r.status_code == 201
+    confirm = [m for m in outbox if m.to == "vitima@teste.dev"]
+    assert len(confirm) == 1 and "Confirme" in confirm[0].subject
+    # nada digitado no formulário vai para um e-mail ainda não confirmado
+    for text in ("golpe", "GANHE", "rolo"):
+        assert text not in confirm[0].text and text not in confirm[0].subject
+
+    outbox.clear()
+    approved_equipment(client, owner, admin, name="Rolo compactador", category="Rolo", lat=SP[0], lon=SP[1])
+    assert [m.to for m in outbox if "disponível" in m.subject] == []  # sem confirmação, sem aviso
+
+
+def test_confirmed_alert_is_notified_and_can_unsubscribe(client, owner, admin, outbox, db):
+    client.post("/leads", json=lead(kind="ALERTA", machine="guindaste", lat=SP[0], lon=SP[1], email="g@teste.dev"))
+    token = _confirm_link_token(outbox, "/confirmar-alerta?token=")
+    assert client.post("/leads/confirm", json={"token": token}).status_code == 204
+    assert client.post("/leads/confirm", json={"token": token + "x"}).status_code == 400
+    outbox.clear()
+    approved_equipment(client, owner, admin, name="Guindaste 30 t", category="Guindaste", lat=SP[0], lon=SP[1])
+    notice = next(m for m in outbox if "disponível" in m.subject)
+    assert "/cancelar-alerta?token=" in notice.text
+
+    # cancelar: não avisa mais
+    client.post("/leads", json=lead(kind="ALERTA", machine="betoneira", lat=SP[0], lon=SP[1], email="b@teste.dev"))
+    btoken = _confirm_link_token(outbox, "/confirmar-alerta?token=")
+    client.post("/leads/confirm", json={"token": btoken})
+    assert client.post("/leads/unsubscribe", json={"token": btoken}).status_code == 204
+    outbox.clear()
+    approved_equipment(client, owner, admin, name="Betoneira 400 L", category="Betoneira", lat=SP[0], lon=SP[1])
+    assert [m for m in outbox if "disponível" in m.subject] == []
+    row = db.scalar(select(models.Lead).where(models.Lead.email == "b@teste.dev"))
+    assert row.status == "DESCARTADO"
+
+
+def test_confirm_tokens_are_not_interchangeable(client, outbox):
+    client.post("/leads", json=lead(kind="ALERTA", machine="trator", lat=SP[0], lon=SP[1], email="t@teste.dev"))
+    token = _confirm_link_token(outbox, "/confirmar-alerta?token=")
+    lead_id, sig = token.split(".", 1)
+    forged = f"{int(lead_id) + 1}.{sig}"
+    assert client.post("/leads/confirm", json={"token": forged}).status_code == 400
+    assert client.post("/leads/confirm", json={"token": "abc"}).status_code == 400

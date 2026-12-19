@@ -41,6 +41,8 @@ class Lead(Base):
     source: Mapped[str] = mapped_column(String(40), default="")  # página de origem
     consent_at: Mapped[datetime] = mapped_column(UTCDateTime)
     status: Mapped[str] = mapped_column(String(12), default="NOVO", index=True)  # NOVO|EM_CONTATO|CONVERTIDO|DESCARTADO
+    # Alerta só vale depois que a pessoa confirma pelo link enviado ao e-mail dela.
+    confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     notified_equipment_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     notified_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)

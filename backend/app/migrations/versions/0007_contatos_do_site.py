@@ -2,7 +2,7 @@
 
 Revision ID: 0007
 Revises: 0006
-Create Date: 2026-12-19 19:45:06.807913
+Create Date: 2026-12-19 19:49:30.152118
 """
 
 from alembic import op
@@ -33,6 +33,7 @@ def upgrade() -> None:
     sa.Column('source', sa.String(length=40), nullable=False),
     sa.Column('consent_at', app.db.UTCDateTime(), nullable=False),
     sa.Column('status', sa.String(length=12), nullable=False),
+    sa.Column('confirmed_at', app.db.UTCDateTime(), nullable=True),
     sa.Column('notified_equipment_id', sa.Integer(), nullable=True),
     sa.Column('notified_at', app.db.UTCDateTime(), nullable=True),
     sa.Column('created_at', app.db.UTCDateTime(), nullable=False),

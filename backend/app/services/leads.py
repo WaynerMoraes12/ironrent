@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import hmac
 import io
 from datetime import datetime
 
@@ -38,6 +40,8 @@ def create(db: Session, data: LeadIn, now: datetime) -> Lead | None:
     )
     db.add(lead)
     db.commit()
+    if lead.kind == "ALERTA":
+        _send_confirmation(lead)
     if settings.admin_email:
         mail.send(
             settings.admin_email,
@@ -54,11 +58,39 @@ def create(db: Session, data: LeadIn, now: datetime) -> Lead | None:
     return lead
 
 
+def lead_token(lead: Lead) -> str:
+    """Link do próprio e-mail: confirma o alerta ou cancela. Assinado, não dá para trocar de contato."""
+    sig = hmac.new(settings.secret_key.encode(), f"lead:{lead.id}:{lead.email}".encode(), hashlib.sha256).hexdigest()[:32]
+    return f"{lead.id}.{sig}"
+
+
+def lead_from_token(db: Session, token: str) -> Lead:
+    lead_id, _, _sig = token.partition(".")
+    lead = db.get(Lead, int(lead_id)) if lead_id.isdigit() else None
+    if lead is None or lead.kind != "ALERTA" or not hmac.compare_digest(lead_token(lead), token):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Link inválido. Peça o alerta de novo pelo site.")
+    return lead
+
+
+def _send_confirmation(lead: Lead) -> None:
+    # O e-mail ainda não foi confirmado: nada do que foi digitado no formulário entra aqui.
+    mail.send(
+        lead.email,
+        "Confirme seu alerta de máquina no IronRent",
+        "Alguém pediu, com este e-mail, para ser avisado quando uma máquina aparecer no IronRent.\n\n"
+        f"Se foi você, confirme aqui:\n{mail.link('/confirmar-alerta?token=' + lead_token(lead))}\n\n"
+        "Se não foi você, ignore este e-mail: sem a confirmação, você não recebe nada.",
+    )
+
+
 def notify_alerts(db: Session, eq: Equipment, now: datetime) -> int:
     """Avisa quem pediu esta máquina perto daqui. Cada pessoa é avisada uma vez. Devolve quantos."""
     text = normalize(f"{eq.name} {eq.category}")
     pending = db.scalars(
-        select(Lead).where(Lead.kind == "ALERTA", Lead.notified_at.is_(None), Lead.lat.is_not(None))
+        select(Lead).where(
+            Lead.kind == "ALERTA", Lead.confirmed_at.is_not(None), Lead.notified_at.is_(None),
+            Lead.status != "DESCARTADO", Lead.lat.is_not(None),
+        )
     )
     sent = 0
     for lead in pending:
@@ -73,7 +105,8 @@ def notify_alerts(db: Session, eq: Equipment, now: datetime) -> int:
             f"Chegou: {eq.name} disponível perto de você",
             f"Olá, {lead.name}.\n\nVocê pediu para avisar quando aparecesse \"{lead.machine}\" perto de "
             f"{lead.city or 'você'}. Acabou de entrar no IronRent:\n\n{eq.name}, em {eq.city}.\n"
-            f"{mail.link(f'/equipment/{eq.id}')}\n\nVeja a agenda e faça a pré-reserva pelo site.",
+            f"{mail.link(f'/equipment/{eq.id}')}\n\nVeja a agenda e faça a pré-reserva pelo site.\n\n"
+            f"Não quer mais avisos? {mail.link('/cancelar-alerta?token=' + lead_token(lead))}",
         )
         sent += 1
     db.commit()
