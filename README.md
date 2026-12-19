@@ -25,17 +25,21 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 - Régua de 90 dias com as unidades livres em cada dia. O cliente escolhe o período e a quantidade.
 - Pré-reserva com aceite do termo de responsabilidade. Ela segura as unidades por 30 minutos; sem pagamento, expira e as unidades voltam.
 - Pagamento simulado (Pix ou cartão). Cancelamento. Laudo de dano: aceitar ou contestar.
+- Contestação de cobranças que o locador lança sozinho (não comparecimento, diárias extras): 72 h para contestar, e o locador só recebe depois do prazo ou da decisão.
+- Devolução antecipada devolve as diárias não usadas; se o locador cancelar uma locação paga, o cliente recebe tudo de volta mais uma multa.
 
 **Locador**
 - Cadastro e edição da máquina. Mudar o valor declarado ou a categoria devolve o anúncio para análise.
-- Vídeo de comprovação com um código de 6 caracteres que precisa aparecer escrito num papel ao lado da máquina, mais documentos privados.
+- Vídeo de comprovação com um código de 6 caracteres que precisa aparecer escrito num papel ao lado da máquina, mais documentos privados (só por link assinado e temporário). O vídeo é publicado sem metadados (localização, aparelho).
+- Fotos JPG, PNG, WEBP ou HEIC (iPhone).
 - Períodos de disponibilidade, painel de saldo (a receber e liberado) e locações recebidas.
-- Retirada, não comparecimento e devolução com laudo de dano por unidade (percentual e foto).
+- Retirada, não comparecimento e devolução (em qualquer data entre a retirada e hoje) com laudo de dano por unidade (percentual e foto).
 - Fotos do anúncio com tratamento honesto (abaixo).
 
 **Moderação**
 - Fila de anúncios: confere o vídeo com o código, aprova ou reprova com motivo.
-- Disputas de dano: lê as duas versões e decide o percentual final.
+- Fotos novas de anúncios já aprovados: só vão ao ar depois de aprovadas.
+- Disputas de dano e contestações de cobrança. Quem participa da locação não decide a disputa dela.
 
 ### Fotos com fundo branco, sem mentir sobre a máquina
 
@@ -64,7 +68,10 @@ O recorte usa o modelo `isnet-general-use` via [rembg](https://github.com/daniel
 - **Dinheiro:** valores em centavos (inteiros) e percentuais em pontos-base. A taxa é arredondada meio para cima, e taxa + repasse = subtotal, sempre.
 - **Dano:** o percentual de dano de cada unidade é multiplicado pelo valor declarado pelo locador.
 - **Disponibilidade:** cai a cada reserva ativa e nunca fica negativa.
-- **Faixas e prazos:** ficam em [backend/app/config.py](backend/app/config.py).
+- **Contestação:** não comparecimento e diárias extras podem ser contestados em até 72 h; o repasse daquela locação espera.
+- **Cancelamento pelo locador:** locação paga cancelada pelo locador gera multa de 10% do valor para o cliente. O cliente recebe na hora o que o saldo do locador cobre; o resto vira dívida do locador.
+- **Devolução antecipada:** as diárias não usadas voltam para o cliente.
+- **Faixas, prazos, multa e limites de requisição:** ficam em [backend/app/config.py](backend/app/config.py).
 
 ## Arquitetura
 
@@ -149,8 +156,10 @@ cd backend && python -m pytest -q                              # motor C++
 cd backend && ARGILA_FORCE_PY_ENGINE=1 python -m pytest -q     # fallback Python
 cmake -S engine -B engine/build -DARGILA_BUILD_PYTHON=OFF -DARGILA_BUILD_TESTS=ON \
   && cmake --build engine/build && ctest --test-dir engine/build
-cd mobile && npx tsc --noEmit && npx expo lint
+cd mobile && npx tsc --noEmit && npx expo lint && npm test
 ```
+
+O banco é criado e atualizado por migrações (Alembic, em [backend/app/migrations](backend/app/migrations)) na subida da API; um banco antigo é adotado sem perder dados.
 
 ## Mercado
 
