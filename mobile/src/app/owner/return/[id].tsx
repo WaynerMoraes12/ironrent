@@ -179,7 +179,7 @@ function Inner() {
       })}
 
       <View style={styles.box}>
-        <Row label="Devolvida em" value={shortDate(returnedDate)} />
+        <Row label="Devolvida em" value={dateCheck.error ? '—' : shortDate(returnedDate)} />
         <Divider />
         <Row label="Total de danos" value={money(damageTotal)} strong />
         <T v="small">
