@@ -206,6 +206,8 @@ class BookingOut(BaseModel):
     unused_days: int = 0
     unused_refund_cents: int = 0
     owner_penalty_cents: int = 0
+    owner_penalty_paid_cents: int = 0  # quanto da multa já chegou ao cliente (o resto espera o saldo do locador)
+    owner_net_cents: int = 0  # o que o locador recebe de fato, depois de reembolsos e multa
     damage_items: list[DamageItemOut]
     created_at: datetime
 

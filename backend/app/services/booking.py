@@ -158,21 +158,30 @@ def cancel(db: Session, b: Booking, user: User, now: datetime) -> Booking:
     was_paid = b.status == "PAGA"
     transition(db, b, (b.status,), "CANCELADA", cancelled_by=who, expires_at=None)
     if was_paid:
-        get_provider().refund(b.payment_id or "", b.subtotal_cents)
+        _refund_or_fail(db, b.payment_id or "", b.subtotal_cents)
         ledger.record_refund(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
-        if who == "LOCADOR":  # o cliente se programou: o locador que desiste paga multa a ele
-            penalty = (b.subtotal_cents * settings.owner_cancel_penalty_bps + 5000) // 10000
-            if penalty:
-                # Só repassa ao cliente o que sai do saldo do locador; o resto é dívida dele e
-                # crédito pendente do cliente (a plataforma não paga do próprio bolso).
-                owner_id = b.equipment.owner_id
-                collected = min(penalty, max(0, ledger.balance(db, owner_id)["available_cents"]))
-                b.owner_penalty_cents = penalty
-                ledger.record_owner_penalty(db, b, penalty, collected, owner_id)
-                if collected:
-                    get_provider().payout(b.customer_id, collected)
+        penalty = (b.subtotal_cents * settings.owner_cancel_penalty_bps + 5000) // 10000
+        if who == "LOCADOR" and penalty:  # o cliente se programou: o locador que desiste paga multa a ele
+            with _penalty_lock:  # dois cancelamentos ao mesmo tempo não usam o mesmo saldo duas vezes
+                _apply_owner_penalty(db, b, penalty)
+                db.commit()
+            return b
     db.commit()
     return b
+
+
+_penalty_lock = threading.Lock()
+
+
+def _apply_owner_penalty(db: Session, b: Booking, penalty: int) -> None:
+    """Só repassa ao cliente o que sai do saldo do locador; o resto é dívida dele e crédito pendente
+    do cliente, pago conforme os próximos repasses do locador (a plataforma não paga do próprio bolso)."""
+    owner_id = b.equipment.owner_id
+    collected = min(penalty, max(0, ledger.balance(db, owner_id)["available_cents"]))
+    b.owner_penalty_cents = penalty
+    ledger.record_owner_penalty(db, b, penalty, collected, owner_id)
+    if collected:
+        get_provider().payout(b.customer_id, collected)
 
 
 # ---------- Ciclo de vida ----------
@@ -182,12 +191,21 @@ from ..timeutil import start_of_day_utc  # noqa: E402
 from . import damage as damage_svc  # noqa: E402
 
 
-def _charge_or_fail(db: Session, amount_cents: int) -> None:
-    """Cobra do cliente (simulado). Se recusar, desfaz a transação e responde 402."""
+def _charge_or_fail(db: Session, amount_cents: int) -> str:
+    """Cobra do cliente (simulado). Se recusar, desfaz a transação e responde 402. Devolve o id do pagamento."""
     result = get_provider().charge(amount_cents, "PIX", None)
     if not result.ok:
         db.rollback()
         raise _fail(status.HTTP_402_PAYMENT_REQUIRED, result.message)
+    return result.id
+
+
+def _refund_or_fail(db: Session, payment_id: str, amount_cents: int) -> None:
+    """Reembolsa no pagamento de origem. Se o meio de pagamento recusar, nada é gravado (502)."""
+    result = get_provider().refund(payment_id, amount_cents)
+    if not result.ok:
+        db.rollback()
+        raise _fail(status.HTTP_502_BAD_GATEWAY, f"O reembolso foi recusado pelo meio de pagamento: {result.message} Tente de novo.")
 
 
 def _require_owner(b: Booking, user: User) -> None:
@@ -254,7 +272,7 @@ def _apply_return(db: Session, b: Booking, returned: date, now: datetime, contes
     if extra:
         sub, fee, payout = engine.quote(b.daily_rate_cents, extra, b.units, b.fee_bps)
         b.extra_subtotal_cents = sub
-        _charge_or_fail(db, sub)
+        b.extra_payment_id = _charge_or_fail(db, sub)
         ledger.record_rental_charge(db, b, sub, fee, payout, b.equipment.owner_id)
         if contestable:
             b.charge_contest_until = now + timedelta(hours=settings.charge_contest_hours)
@@ -265,9 +283,9 @@ def _apply_return(db: Session, b: Booking, returned: date, now: datetime, contes
         b.unused_refund_cents += engine.quote(b.daily_rate_cents, unused, b.units, b.fee_bps)[0]
 
 
-def _refund_days(db: Session, b: Booking, days: int) -> None:
+def _refund_days(db: Session, b: Booking, days: int, payment_id: str | None = None) -> None:
     sub, fee, payout = engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps)
-    get_provider().refund(b.payment_id or "", sub)
+    _refund_or_fail(db, payment_id or b.payment_id or "", sub)
     ledger.record_refund(db, b, sub, fee, payout, b.equipment.owner_id)
 
 
@@ -281,6 +299,9 @@ def _payouts_settled(b: Booking, now: datetime) -> bool:
 def _release_if_settled(db: Session, b: Booking, now: datetime) -> None:
     if b.status in ("CONCLUIDA", "CANCELADA") and _payouts_settled(b, now):
         ledger.release_payouts(db, b)
+        # repasse liberado reduz a dívida de multa do locador: o que ela cobre vai ao cliente
+        for customer_id, amount in ledger.pay_pending_compensations(db, b.equipment.owner_id):
+            get_provider().payout(customer_id, amount)
 
 
 def settle_contest_windows(db: Session, now: datetime) -> None:
@@ -450,7 +471,7 @@ def _correct_return_date(db: Session, b: Booking, returned: date) -> None:
     new_extra = max(0, (returned - b.end_date).days)
     if b.extra_days > new_extra:
         days = b.extra_days - new_extra
-        _refund_days(db, b, days)
+        _refund_days(db, b, days, payment_id=b.extra_payment_id)  # as extras foram outra cobrança
         b.extra_subtotal_cents -= engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps)[0]
         b.extra_days = new_extra
     new_unused = max(0, (b.end_date - returned).days)

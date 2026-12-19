@@ -238,3 +238,88 @@ def test_closing_the_window_never_overwrites_a_contest(client, db, clock, owner,
     db.expire_all()
     assert db.get(models.Booking, b["id"]).charge_contest == "ABERTA"
     assert balance(client, owner)["available_cents"] == 0
+
+
+# ---------- Revisão: multa pendente, valor líquido do locador, reembolso no pagamento certo ----------
+
+
+class _RefundSpy(_PayoutSpy):
+    def __init__(self, refund_ok=True):
+        super().__init__()
+        self.charges, self.refunds, self.refund_ok = [], [], refund_ok
+
+    def charge(self, *a):
+        r = self.inner.charge(*a)
+        self.charges.append(r.id)
+        return r
+
+    def refund(self, payment_id, amount):
+        from app.payments.provider import PaymentResult
+
+        self.refunds.append((payment_id, amount))
+        return self.inner.refund(payment_id, amount) if self.refund_ok else PaymentResult(False, "", "Reembolso recusado.")
+
+
+def _conclude_one_day(client, clock, owner, customer, eq_id, day):
+    b = paid_booking(client, customer, eq_id, start=day, end=day)
+    clock.set(f"{day}T12:00:00")
+    post(client, owner, f"/bookings/{b['id']}/start")
+    clock.set(f"{day}T18:00:00")
+    post(client, owner, f"/bookings/{b['id']}/return", json={"items": [], "returned_date": day})
+    return b
+
+
+def test_pending_penalty_reaches_the_customer_as_the_owner_earns(client, db, clock, owner, customer, make_user, admin, monkeypatch):
+    from app.services import booking as svc
+
+    spy = _PayoutSpy()
+    monkeypatch.setattr(svc, "get_provider", lambda: spy)
+    big = approved_equipment(client, owner, admin, declared_value_cents=20_000_000, daily_rate_cents=RATE)
+    small = approved_equipment(client, owner, admin, name="Compactador", declared_value_cents=1_000_000, daily_rate_cents=10_000)
+    b = paid_booking(client, customer, big["id"], start="2027-03-20", end="2027-03-22")
+    penalty = post(client, owner, f"/bookings/{b['id']}/cancel").json()["owner_penalty_cents"]  # 30.000, sem saldo
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["owner_penalty_paid_cents"] == 0
+
+    other = make_user("Outro cliente")
+    first = _conclude_one_day(client, clock, owner, other, small["id"], "2027-03-02")  # repasse pequeno: paga parte
+    part = engine.quote(10_000, 1, 1, 1600)[2]
+    assert spy.payouts == [part]
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["owner_penalty_paid_cents"] == part
+
+    _conclude_one_day(client, clock, owner, other, big["id"], "2027-03-05")  # agora cobre o resto
+    assert sum(spy.payouts) == penalty
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["owner_penalty_paid_cents"] == penalty
+    assert ledger_sum(db, b["id"]) == 0 and ledger_sum(db, first["id"]) == 0
+
+
+def test_owner_sees_what_they_actually_receive(client, clock, owner, customer, eq):
+    b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    clock.set("2027-03-10T12:00:00")
+    post(client, owner, f"/bookings/{b['id']}/start")
+    clock.set("2027-03-10T18:00:00")
+    r = post(client, owner, f"/bookings/{b['id']}/return", json={"items": [], "returned_date": "2027-03-10"})
+    two_days_payout = engine.quote(RATE, 2, 1, FEE_BPS)[2]
+    assert r.json()["owner_net_cents"] == b["payout_cents"] - two_days_payout
+
+
+def test_extra_days_are_refunded_against_the_extra_charge(client, clock, owner, customer, admin, eq, monkeypatch):
+    from app.services import booking as svc
+
+    spy = _RefundSpy()
+    monkeypatch.setattr(svc, "get_provider", lambda: spy)
+    b = late_return(client, clock, owner, customer, eq)
+    extra_payment = spy.charges[-1]
+    post(client, customer, f"/bookings/{b['id']}/contest-charge", json={"reason": "Devolvi no dia 12"})
+    post(client, admin, f"/admin/bookings/{b['id']}/resolve-charge", json={"uphold": False, "returned_date": "2027-03-12"})
+    assert spy.refunds == [(extra_payment, engine.quote(RATE, 2, 1, FEE_BPS)[0])]
+
+
+def test_refused_refund_keeps_the_contest_open(client, clock, owner, customer, admin, eq, monkeypatch):
+    from app.services import booking as svc
+
+    b = no_show(client, clock, owner, customer, eq)
+    post(client, customer, f"/bookings/{b['id']}/contest-charge", json={"reason": "Fui buscar"})
+    monkeypatch.setattr(svc, "get_provider", lambda: _RefundSpy(refund_ok=False))
+    r = post(client, admin, f"/admin/bookings/{b['id']}/resolve-charge", json={"uphold": False})
+    assert r.status_code == 502
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["charge_contest"] == "ABERTA"

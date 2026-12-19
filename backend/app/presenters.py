@@ -59,8 +59,21 @@ def equipment_out(eq: Equipment, reveal_private: bool) -> EquipmentOut:
     )
 
 
-from .models import Booking  # noqa: E402
+from sqlalchemy import select  # noqa: E402
+from sqlalchemy.orm import object_session  # noqa: E402
+
+from .models import Booking, LedgerEntry  # noqa: E402
 from .schemas import BookingOut, DamageItemOut  # noqa: E402
+
+
+def _money_view(b: Booking) -> dict:
+    """Valores lidos do extrato: o que o locador recebe e quanto da multa já foi pago ao cliente."""
+    db = object_session(b)
+    entries = list(db.scalars(select(LedgerEntry).where(LedgerEntry.booking_id == b.id))) if db else []
+    owner_id = b.equipment.owner_id
+    net = sum(e.amount_cents for e in entries if e.user_id == owner_id and e.kind in ("PAYOUT", "DAMAGE_CREDIT", "OWNER_PENALTY"))
+    paid = sum(e.amount_cents for e in entries if e.kind == "COMPENSATION" and e.available)
+    return {"owner_net_cents": net if entries else b.payout_cents, "owner_penalty_paid_cents": paid}
 
 
 def booking_out(b: Booking) -> BookingOut:
@@ -103,6 +116,7 @@ def booking_out(b: Booking) -> BookingOut:
         unused_days=b.unused_days,
         unused_refund_cents=b.unused_refund_cents,
         owner_penalty_cents=b.owner_penalty_cents,
+        **_money_view(b),
         damage_items=[
             DamageItemOut(
                 unit_index=d.unit_index, pct_bps=d.pct_bps, description=d.description,

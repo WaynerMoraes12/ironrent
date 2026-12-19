@@ -184,7 +184,9 @@ function Inner() {
         <Row label="Total de danos" value={money(damageTotal)} strong />
         <T v="small">
           {damageTotal === 0
-            ? 'Sem danos, a locação é concluída e seu repasse fica disponível.'
+            ? dateCheck.extraDays > 0
+              ? 'Sem danos, a locação é concluída. Seu repasse fica disponível depois do prazo de 72 h para o cliente contestar as diárias extras.'
+              : 'Sem danos, a locação é concluída e seu repasse fica disponível.'
             : 'O cliente recebe o laudo para aceitar ou contestar. Depois de enviado, o laudo e as fotos não podem ser alterados.'}
         </T>
       </View>

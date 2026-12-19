@@ -66,7 +66,13 @@ function BookingInner() {
   const firstDay = b.daily_rate_cents * b.units; // retida no não comparecimento
   const contestOpen =
     b.charge_contest === null && b.charge_contest_until !== null && loadedAt <= new Date(b.charge_contest_until).getTime();
-  const chargeLabel = noShow ? 'o não comparecimento registrado pelo locador' : `as ${b.extra_days} diária(s) extra(s) cobradas`;
+  // depois de revertidas, extra_days já foi corrigido: o texto não usa a contagem
+  const chargeLabel = noShow
+    ? 'o não comparecimento registrado pelo locador'
+    : b.charge_contest === 'REVERTIDA'
+      ? 'as diárias extras cobradas pelo locador'
+      : `as ${b.extra_days} diária(s) extra(s) cobradas`;
+  const penaltyPending = b.owner_penalty_cents - b.owner_penalty_paid_cents;
 
   return (
     <Screen>
@@ -89,14 +95,17 @@ function BookingInner() {
         {b.owner_penalty_cents > 0 ? (
           <Row
             label={isOwner ? 'Multa por cancelar (sai do seu saldo)' : 'Multa paga pelo locador, que cancelou'}
-            value={isOwner ? `− ${money(b.owner_penalty_cents)}` : money(b.owner_penalty_cents)}
+            value={isOwner ? `− ${money(b.owner_penalty_cents)}` : money(b.owner_penalty_paid_cents)}
           />
+        ) : null}
+        {!isOwner && penaltyPending > 0 ? (
+          <T v="small">{`Mais ${money(penaltyPending)} da multa chegam a você conforme o locador receber novos repasses.`}</T>
         ) : null}
         {isOwner ? (
           <>
             <Row label={`Taxa da plataforma (${pct(b.fee_bps)})`} value={`− ${money(b.fee_cents)}`} />
             <Divider />
-            <Row label="Você recebe" value={money(b.payout_cents)} strong />
+            <Row label="Você recebe (com reembolsos e multa)" value={money(b.owner_net_cents)} strong />
             <T v="small">
               O repasse é liberado quando a locação é concluída. Se você lançar diárias extras ou não comparecimento, ele espera o prazo para o
               cliente contestar.

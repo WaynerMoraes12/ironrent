@@ -122,6 +122,7 @@ class Booking(Base):
     unused_days: Mapped[int] = mapped_column(Integer, default=0)  # devolução antecipada
     unused_refund_cents: Mapped[int] = mapped_column(BigInteger, default=0)
     owner_penalty_cents: Mapped[int] = mapped_column(BigInteger, default=0)  # locador cancelou locação paga
+    extra_payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # cobrança das diárias extras
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
     equipment: Mapped[Equipment] = relationship()

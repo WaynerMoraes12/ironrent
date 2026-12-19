@@ -68,6 +68,39 @@ def record_owner_penalty(db: Session, booking: Booking, amount: int, collected: 
     _add(db, booking, booking.customer_id, "COMPENSATION", amount - collected, available=False)
 
 
+def pay_pending_compensations(db: Session, owner_id: int) -> list[tuple[int, int]]:
+    """Multas pendentes do locador viram pagamento ao cliente na medida em que o saldo dele cobre a dívida.
+
+    Devolve [(cliente, valor)] a pagar agora. O saldo do locador já tem a multa inteira descontada,
+    então pagar o cliente não mexe no saldo dele.
+    """
+    from ..models import Equipment
+
+    db.flush()
+    rows = list(db.scalars(
+        select(LedgerEntry).join(Booking, LedgerEntry.booking_id == Booking.id).join(Equipment, Booking.equipment_id == Equipment.id)
+        .where(Equipment.owner_id == owner_id, LedgerEntry.kind == "COMPENSATION", LedgerEntry.available.is_(False))
+        .order_by(LedgerEntry.id)
+    ))
+    if not rows:
+        return []
+    debt = max(0, -balance(db, owner_id)["available_cents"])
+    payable = sum(r.amount_cents for r in rows) - debt
+    paid: list[tuple[int, int]] = []
+    for r in rows:
+        if payable <= 0:
+            break
+        x = min(r.amount_cents, payable)
+        if x == r.amount_cents:
+            r.available = True
+        else:  # paga parte: divide o lançamento (a soma continua a mesma)
+            r.amount_cents -= x
+            db.add(LedgerEntry(booking_id=r.booking_id, user_id=r.user_id, kind="COMPENSATION", amount_cents=x, available=True))
+        payable -= x
+        paid.append((r.user_id, x))
+    return paid
+
+
 def record_partial_refund(
     db: Session, booking: Booking, kept_subtotal: int, kept_fee: int, kept_payout: int, owner_id: int, kept_available: bool = False
 ) -> None:

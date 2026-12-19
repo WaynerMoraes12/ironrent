@@ -138,6 +138,10 @@ export interface Booking {
   unused_days: number;
   unused_refund_cents: number;
   owner_penalty_cents: number;
+  /** quanto da multa já chegou ao cliente; o resto espera o saldo do locador */
+  owner_penalty_paid_cents: number;
+  /** o que o locador recebe de fato, depois de reembolsos e multa */
+  owner_net_cents: number;
   damage_items: DamageItem[];
   created_at: string;
 }
