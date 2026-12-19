@@ -32,6 +32,9 @@ def approve(eq_id: int, _: User = Depends(require_admin), db: Session = Depends(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "O anúncio precisa do vídeo de verificação para ser aprovado.")
     eq.status = "APROVADO"
     eq.rejection_reason = None
+    for p in eq.photos:  # quem aprova o anúncio viu as fotos junto
+        if p.review_status == "PENDENTE":
+            p.review_status = "APROVADA"
     db.commit()
     db.refresh(eq)
     return equipment_out(eq, reveal_private=True)
@@ -45,6 +48,48 @@ def reject(eq_id: int, data: RejectIn, _: User = Depends(require_admin), db: Ses
     db.commit()
     db.refresh(eq)
     return equipment_out(eq, reveal_private=True)
+
+
+# ---------- Fotos novas de anúncios aprovados ----------
+from ..models import EquipmentPhoto  # noqa: E402
+from ..presenters import photo_out  # noqa: E402
+from ..schemas import AdminPhotoOut, PhotoOut  # noqa: E402
+
+
+@router.get("/photos", response_model=list[AdminPhotoOut])
+def pending_photos(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(EquipmentPhoto).join(Equipment)
+        .where(EquipmentPhoto.review_status == "PENDENTE", Equipment.status == "APROVADO")
+        .order_by(EquipmentPhoto.created_at, EquipmentPhoto.id)
+    )
+    return [
+        AdminPhotoOut(equipment_id=p.equipment_id, equipment_name=p.equipment.name, owner_name=p.equipment.owner.name, photo=photo_out(p))
+        for p in rows
+    ]
+
+
+def _photo(db: Session, photo_id: int) -> EquipmentPhoto:
+    p = db.get(EquipmentPhoto, photo_id)
+    if p is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Foto não encontrada.")
+    return p
+
+
+@router.post("/photos/{photo_id}/approve", response_model=PhotoOut)
+def approve_photo(photo_id: int, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    p = _photo(db, photo_id)
+    p.review_status, p.review_reason = "APROVADA", None
+    db.commit()
+    return photo_out(p)
+
+
+@router.post("/photos/{photo_id}/reject", response_model=PhotoOut)
+def reject_photo(photo_id: int, data: RejectIn, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    p = _photo(db, photo_id)
+    p.review_status, p.review_reason = "RECUSADA", data.reason.strip()
+    db.commit()
+    return photo_out(p)
 
 
 # ---------- Disputas ----------

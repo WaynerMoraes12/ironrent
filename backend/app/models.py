@@ -68,6 +68,9 @@ class EquipmentPhoto(Base):
     treated_path: Mapped[str] = mapped_column(String(255))
     treatment: Mapped[str] = mapped_column(String(16))  # FUNDO_BRANCO | AJUSTADA
     use_treated: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Moderação: foto nova só aparece para clientes quando APROVADA (junto com o anúncio ou sozinha).
+    review_status: Mapped[str] = mapped_column(String(12), default="PENDENTE")  # PENDENTE | APROVADA | RECUSADA
+    review_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     equipment: Mapped[Equipment] = relationship(back_populates="photos")
 

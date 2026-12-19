@@ -69,6 +69,17 @@ class PhotoOut(BaseModel):
     treated_url: str
     treatment: str  # FUNDO_BRANCO | AJUSTADA
     use_treated: bool
+    review_status: str = "APROVADA"  # PENDENTE | APROVADA | RECUSADA
+    review_reason: str | None = None
+
+
+class AdminPhotoOut(BaseModel):
+    """Foto nova de anúncio já aprovado, aguardando moderação."""
+
+    equipment_id: int
+    equipment_name: str
+    owner_name: str
+    photo: PhotoOut
 
 
 class PhotoChoiceIn(BaseModel):

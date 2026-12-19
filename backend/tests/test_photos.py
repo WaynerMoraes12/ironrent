@@ -270,8 +270,9 @@ def test_photo_of_other_equipment_is_not_found(client, owner, use_segmenter):
 def test_photos_are_public_keep_approval_and_show_in_search(client, owner, admin, use_segmenter):
     eq = approved_equipment(client, owner, admin)
     p = send(client, owner, eq["id"]).json()
+    client.post(f"/admin/photos/{p['id']}/approve", headers=auth(admin))  # só a foto passa pela moderação
     body = client.get(f"/equipments/{eq['id']}").json()
-    assert body["status"] == "APROVADO"  # foto não volta para análise
+    assert body["status"] == "APROVADO"  # o anúncio não volta para análise
     assert [x["id"] for x in body["photos"]] == [p["id"]]
     found = client.get("/search", params={"q": "retro"}).json()
     assert found[0]["photos"][0]["url"] == p["treated_url"]
@@ -391,3 +392,56 @@ def test_failed_photo_save_leaves_no_orphan_files(client, owner, use_segmenter, 
     with pytest.raises(OSError):
         send(client, owner, eq["id"])
     assert not any(settings.media_dir.iterdir())
+
+
+# ---------- Moderação de fotos novas ----------
+
+
+def _public_photos(client, eq_id):
+    return client.get(f"/equipments/{eq_id}").json()["photos"]
+
+
+def test_new_photo_on_approved_listing_waits_for_moderation(client, owner, admin, use_segmenter):
+    eq = approved_equipment(client, owner, admin)
+    r = send(client, owner, eq["id"])
+    assert r.status_code == 201, r.text
+    photo = r.json()
+    assert photo["review_status"] == "PENDENTE"
+    assert _public_photos(client, eq["id"]) == []
+    assert client.get("/search").json()[0]["photos"] == []
+    mine = client.get(f"/equipments/{eq['id']}", headers=auth(owner)).json()["photos"]
+    assert [p["review_status"] for p in mine] == ["PENDENTE"]
+
+    queue = client.get("/admin/photos", headers=auth(admin)).json()
+    assert [(q["equipment_id"], q["photo"]["id"]) for q in queue] == [(eq["id"], photo["id"])]
+    r = client.post(f"/admin/photos/{photo['id']}/approve", headers=auth(admin))
+    assert r.status_code == 200 and r.json()["review_status"] == "APROVADA"
+    assert [p["id"] for p in _public_photos(client, eq["id"])] == [photo["id"]]
+    assert client.get("/admin/photos", headers=auth(admin)).json() == []
+
+
+def test_rejected_photo_stays_hidden_and_owner_sees_why(client, owner, admin, use_segmenter):
+    eq = approved_equipment(client, owner, admin)
+    photo = send(client, owner, eq["id"]).json()
+    r = client.post(f"/admin/photos/{photo['id']}/reject", json={"reason": "Não é a mesma máquina do vídeo."}, headers=auth(admin))
+    assert r.status_code == 200, r.text
+    assert _public_photos(client, eq["id"]) == []
+    mine = client.get(f"/equipments/{eq['id']}", headers=auth(owner)).json()["photos"]
+    assert mine[0]["review_status"] == "RECUSADA"
+    assert mine[0]["review_reason"] == "Não é a mesma máquina do vídeo."
+    assert client.get("/admin/photos", headers=auth(admin)).json() == []
+
+
+def test_photos_sent_before_approval_are_approved_with_the_listing(client, owner, admin, use_segmenter):
+    eq = create_equipment(client, owner)
+    upload(client, owner, eq["id"])
+    send(client, owner, eq["id"])
+    assert client.post(f"/admin/equipments/{eq['id']}/approve", headers=auth(admin)).status_code == 200
+    assert [p["review_status"] for p in _public_photos(client, eq["id"])] == ["APROVADA"]
+
+
+def test_photo_moderation_is_admin_only(client, owner, customer, admin, use_segmenter):
+    eq = approved_equipment(client, owner, admin)
+    photo = send(client, owner, eq["id"]).json()
+    assert client.get("/admin/photos", headers=auth(customer)).status_code == 403
+    assert client.post(f"/admin/photos/{photo['id']}/approve", headers=auth(owner)).status_code == 403

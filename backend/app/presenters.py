@@ -17,6 +17,8 @@ def photo_out(p: EquipmentPhoto) -> PhotoOut:
         treated_url=treated,
         treatment=p.treatment,
         use_treated=p.use_treated,
+        review_status=p.review_status,
+        review_reason=p.review_reason,
     )
 
 
@@ -51,7 +53,8 @@ def equipment_out(eq: Equipment, reveal_private: bool) -> EquipmentOut:
             # documentos: só dono e admin, por link assinado e temporário; o vídeo é público
             if reveal_private or m.kind != "DOCUMENTO"
         ],
-        photos=[photo_out(p) for p in eq.photos],
+        # cliente só vê foto moderada; dono e admin veem todas, com o status
+        photos=[photo_out(p) for p in eq.photos if reveal_private or p.review_status == "APROVADA"],
         windows=[WindowOut.model_validate(w) for w in eq.windows],
     )
 
