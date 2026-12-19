@@ -64,6 +64,7 @@ class Settings:
             "upload": (30, 60),  # por usuário: vídeos, documentos e fotos
             "booking": (20, 60),  # por usuário
             "forgot": (5, 3600),  # por IP: pedidos de nova senha
+            "lead": (10, 3600),  # por IP: formulários de contato do site
         }
     )
 

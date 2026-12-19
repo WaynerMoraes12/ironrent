@@ -269,3 +269,60 @@ class ResolveChargeIn(BaseModel):
 class ResolveIn(BaseModel):
     items: list[ResolveItemIn] = Field(default_factory=list, max_length=100)
     returned_date: date | None = None
+
+
+# ---------- Contatos (leads) ----------
+from pydantic import model_validator  # noqa: E402
+
+LeadKind = Literal["ALERTA", "LOCADOR", "CONTATO"]
+LeadStatus = Literal["NOVO", "EM_CONTATO", "CONVERTIDO", "DESCARTADO"]
+
+
+class LeadIn(BaseModel):
+    kind: LeadKind
+    name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    phone: str | None = Field(default=None, max_length=30)
+    city: str | None = Field(default=None, max_length=120)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    machine: str | None = Field(default=None, max_length=160)
+    message: str = Field(default="", max_length=2000)
+    source: str = Field(default="", max_length=40)
+    consent: bool
+    website: str | None = Field(default=None, max_length=200)  # campo-isca: pessoa não vê, robô preenche
+
+    @model_validator(mode="after")
+    def _rules(self) -> "LeadIn":
+        if not self.consent:
+            raise ValueError("Para enviar, é preciso autorizar o contato.")
+        if (self.lat is None) != (self.lon is None):
+            raise ValueError("Informe latitude e longitude juntas.")
+        if self.kind == "ALERTA":
+            if not (self.machine or "").strip():
+                raise ValueError("Diga qual máquina você procura.")
+            if self.lat is None:
+                raise ValueError("Diga em que cidade você precisa da máquina.")
+        if self.kind == "CONTATO" and not self.message.strip():
+            raise ValueError("Escreva sua mensagem.")
+        return self
+
+
+class LeadOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    kind: str
+    name: str
+    email: str
+    phone: str | None
+    city: str | None
+    machine: str | None
+    message: str
+    source: str
+    status: str
+    created_at: datetime
+    notified_at: datetime | None
+
+
+class LeadStatusIn(BaseModel):
+    status: LeadStatus

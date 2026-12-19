@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ..deps import get_db, require_admin
+from ..deps import get_db, get_now, require_admin
 from ..models import Equipment, User
 from ..presenters import equipment_out
 from ..schemas import ApproveIn, EquipmentOut, RejectIn
+from ..services import leads
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -26,7 +29,10 @@ def list_equipments(status_: str = Query("EM_ANALISE", alias="status"), _: User 
 
 
 @router.post("/equipments/{eq_id}/approve", response_model=EquipmentOut)
-def approve(eq_id: int, data: ApproveIn | None = None, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+def approve(
+    eq_id: int, data: ApproveIn | None = None, _: User = Depends(require_admin), db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+):
     eq = _get(db, eq_id)
     if not any(m.kind == "VIDEO" for m in eq.media):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "O anúncio precisa do vídeo de verificação para ser aprovado.")
@@ -37,6 +43,7 @@ def approve(eq_id: int, data: ApproveIn | None = None, _: User = Depends(require
         if p.review_status == "PENDENTE" and p.id in seen:
             p.review_status = "APROVADA"
     db.commit()
+    leads.notify_alerts(db, eq, now)  # quem pediu esta máquina por perto recebe e-mail
     db.refresh(eq)
     return equipment_out(eq, reveal_private=True)
 
