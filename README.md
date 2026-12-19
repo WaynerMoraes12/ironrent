@@ -6,7 +6,7 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 
 - **Locadores** cadastram as máquinas e provam que elas existem com um vídeo guiado (e documentos, se tiverem). Também liberam períodos de disponibilidade e definem a diária.
 - **Clientes** buscam pelo nome da máquina e veem primeiro a mais próxima. Depois escolhem as datas, pré-reservam e pagam pela plataforma.
-- **A plataforma** retém de 16% a 21% conforme o porte da máquina, repassa o resto ao locador e media danos e disputas.
+- **A plataforma** retém de 21% (máquinas pequenas) a 16% (grandes), repassa o resto ao locador e media danos e disputas.
 
 > **Pagamento simulado.** Nenhum valor é cobrado de verdade. Pix aprova na hora. No cartão, qualquer número aprova, menos `4000 0000 0000 0002`, que simula recusa.
 
@@ -61,9 +61,9 @@ O recorte usa o modelo `isnet-general-use` via [rembg](https://github.com/daniel
 
 | Porte | Valor declarado da máquina | Margem da plataforma |
 |---|---|---|
-| Pequeno | até R$ 150.000 | 16% |
+| Pequeno | até R$ 150.000 | 21% |
 | Médio | até R$ 600.000 | 18,5% |
-| Grande | acima de R$ 600.000 | 21% |
+| Grande | acima de R$ 600.000 | 16% |
 
 - **Dinheiro:** valores em centavos (inteiros) e percentuais em pontos-base. A taxa é arredondada meio para cima, e taxa + repasse = subtotal, sempre.
 - **Dano:** o percentual de dano de cada unidade é multiplicado pelo valor declarado pelo locador.
@@ -167,7 +167,7 @@ Resumo da [pesquisa de mercado](docs/pesquisa-de-mercado.md), feita em dezembro 
 
 - **Tamanho:** a locação de equipamentos no Brasil movimentou R$ 49,4 bi em 2025, entre cerca de 50 mil empresas.
 - **Histórico:** o modelo de pessoa para pessoa puro tem histórico fraco lá fora.
-- **Margem:** 16% a 21% é alto para máquina cara, e cobrar percentual maior das mais caras é o inverso do que o mercado pratica.
+- **Margem:** o mercado cobra percentual menor das máquinas mais caras, e o Argila segue essa lógica. Ainda assim, 16% a 21% fica no teto da faixa praticada.
 - **Caminho mais promissor:** reunir pequenas e médias locadoras regionais, com foco em máquinas compactas e médias.
 
 ## Design e decisões
@@ -181,4 +181,4 @@ A foto da retroescavadeira nos prints é "Case 580 Super L backhoe loader", de J
 
 ## Licença
 
-Ainda não definida: sem um arquivo de licença, todos os direitos ficam com o autor.
+[MIT](LICENSE). A foto citada em Créditos não entra nela: segue a licença CC BY 2.0 do autor.

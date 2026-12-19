@@ -121,9 +121,12 @@ O porte vem do **valor declarado do equipamento** (o que o locador comprova por 
 
 | Porte | Valor declarado | Taxa da plataforma |
 |---|---|---|
-| Pequeno | até R$ 150.000 | 16% |
+| Pequeno | até R$ 150.000 | 21% |
 | Médio | R$ 150.000,01 a R$ 600.000 | 18,5% |
-| Grande | acima de R$ 600.000 | 21% |
+| Grande | acima de R$ 600.000 | 16% |
+
+Em 19/12/2026 a ordem foi invertida (antes, 16% no pequeno e 21% no grande), para seguir o
+mercado: quanto mais cara a máquina, menor o percentual.
 
 Taxa aplicada sobre o valor da locação (diária × dias × unidades). Cliente paga o total;
 locador recebe total − taxa. Faixas e percentuais ficam numa tabela de configuração.

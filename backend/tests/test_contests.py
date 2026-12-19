@@ -282,7 +282,7 @@ def test_pending_penalty_reaches_the_customer_as_the_owner_earns(client, db, clo
 
     other = make_user("Outro cliente")
     first = _conclude_one_day(client, clock, owner, other, small["id"], "2027-03-02")  # repasse pequeno: paga parte
-    part = engine.quote(10_000, 1, 1, 1600)[2]
+    part = engine.quote(10_000, 1, 1, 2100)[2]  # PEQUENO
     assert spy.payouts == [part]
     assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["owner_penalty_paid_cents"] == part
 

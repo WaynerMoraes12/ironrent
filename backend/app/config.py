@@ -31,11 +31,12 @@ class Settings:
     private_link_ttl_s: int = 3600
     cors_origins: list[str] = field(default_factory=lambda: os.environ.get("ARGILA_CORS", "*").split(","))
 
-    # Margem da plataforma por porte (valor declarado do equipamento).
+    # Margem da plataforma por porte (valor declarado do equipamento): quanto mais cara a máquina, menor.
+    # Cada locação guarda a taxa do dia da reserva; mudar aqui só vale para as novas.
     tiers: tuple[SizeTier, ...] = (
-        SizeTier("PEQUENO", 15_000_000, 1600),   # até R$ 150.000
+        SizeTier("PEQUENO", 15_000_000, 2100),   # até R$ 150.000
         SizeTier("MEDIO", 60_000_000, 1850),     # até R$ 600.000
-        SizeTier("GRANDE", None, 2100),          # acima de R$ 600.000
+        SizeTier("GRANDE", None, 1600),          # acima de R$ 600.000
     )
 
     pre_reservation_minutes: int = 30

@@ -99,7 +99,8 @@ Dado relevante da Mordor: lojas físicas ainda têm **80,22%** do canal, e **pla
 **Avaliação:**
 - 16–21% fica **no teto** da faixa. É defensável só se incluir garantia de recebimento (escrow), verificação, proteção contra danos e seguro, contrato e suporte.
 - **O escalonamento "mais caro, maior percentual" é invertido em relação ao mercado.** Exemplo: uma retroescavadeira com diária de R$ 1.500 por 5 dias dá R$ 7.500. A 21%, são R$ 1.575 de comissão, um bom motivo para fechar fora da plataforma.
-- No Argila, as faixas e percentuais ficam numa configuração. Dá para testar um **escalonamento decrescente** ou uma **taxa dividida** entre locador e cliente sem mexer no código.
+- **Decisão (19/12/2026):** o Argila passou a usar o escalonamento decrescente, 21% nas pequenas, 18,5% nas médias e 16% nas grandes. Os pontos acima descrevem a versão anterior.
+- No Argila, as faixas e percentuais ficam numa configuração. Dá para ajustar os percentuais sem mexer no resto do código. Uma **taxa dividida** entre locador e cliente ainda exigiria desenvolvimento.
 
 ---
 

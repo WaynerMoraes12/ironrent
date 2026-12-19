@@ -6,7 +6,7 @@ from .helpers import create_equipment, equipment_payload, upload
 
 @pytest.mark.parametrize(
     "value, size, bps",
-    [(15_000_000, "PEQUENO", 1600), (15_000_001, "MEDIO", 1850), (60_000_000, "MEDIO", 1850), (90_000_000, "GRANDE", 2100)],
+    [(15_000_000, "PEQUENO", 2100), (15_000_001, "MEDIO", 1850), (60_000_000, "MEDIO", 1850), (90_000_000, "GRANDE", 1600)],
 )
 def test_create_classifies_size_and_fee(client, owner, value, size, bps):
     eq = create_equipment(client, owner, declared_value_cents=value)
