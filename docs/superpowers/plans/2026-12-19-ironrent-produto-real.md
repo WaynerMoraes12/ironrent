@@ -26,7 +26,7 @@
 
 ---
 
-### Tarefa 1: Conta, e-mail e recuperação de senha
+### Task 1: Conta, e-mail e recuperação de senha
 - **Arquivos:** `app/mail.py`, `app/api/account.py`, `app/services/account.py`, `app/br.py` (CPF/CNPJ/PIX), migração 0006, `tests/test_account.py`, `tests/test_br.py`.
 - **Produz:**
   - `Mailer.send(to, subject, text)`, com `ConsoleMailer` (guarda `outbox` para os testes) e `ResendMailer`;
@@ -44,7 +44,7 @@
   - reset troca a senha;
   - token guardado como hash.
 
-### Tarefa 2: Contatos (leads)
+### Task 2: Contatos (leads)
 - **Arquivos:** `app/models.py` (`Lead`), `app/api/leads.py`, `app/services/leads.py`, migração 0007, `tests/test_leads.py`.
 - **Produz:**
   - `POST /leads` (kind ALERTA|LOCADOR|CONTATO, consent obrigatório, honeypot `website`, limite por IP);
@@ -58,7 +58,7 @@
   - alerta casa por nome normalizado e raio, e avisa uma vez só;
   - não-admin → 403.
 
-### Tarefa 3: Pagamento real (Asaas) e saque
+### Task 3: Pagamento real (Asaas) e saque
 - **Arquivos:** `app/payments/provider.py`, `simulated.py` e `asaas.py`; `app/services/booking.py`, `ledger.py` e `payouts.py`; `app/api/webhooks.py`; migração 0008; `tests/test_asaas.py` (com `httpx.MockTransport`), `tests/test_async_payments.py` e `tests/test_withdrawals.py`.
 - **Produz:**
   - provedor: `create_charge(...) -> Charge{id,status,url}`, `cancel_charge(id)`, `refund(id, amount)` e `transfer(key, key_type, amount, ref) -> Transfer`;
@@ -83,7 +83,7 @@
   - token de webhook errado → 401;
   - o Asaas manda `access_token` e `User-Agent`, converte centavos em reais e reaproveita o cliente pelo `cpfCnpj`.
 
-### Tarefa 4: Infraestrutura de produção
+### Task 4: Infraestrutura de produção
 - **Arquivos:** `app/db.py`, `app/migrate.py`, `app/ratelimit.py`, `app/locks.py`, `app/storage.py`, `app/main.py`, `app/api/tasks.py`; `.github/workflows/ci.yml` (job Postgres); `tests/test_storage.py`, `tests/test_tick.py`.
 - **Produz:**
   - suporte a `postgresql+psycopg`;
@@ -101,7 +101,7 @@
   - tick sem segredo → 401;
   - tick expira e cancela a cobrança.
 
-### Tarefa 5: Vitrine web e telas novas do app
+### Task 5: Vitrine web e telas novas do app
 - **Arquivos:** `mobile/src/app/` (`index` web → landing, `buscar`, `como-funciona`, `anuncie`, `perguntas-frequentes`, `contato`, `termos`, `privacidade`, `conta`, `esqueci-senha`, `redefinir-senha`), `components/site/*`, `lib/simulator.ts`, `lib/br.ts`, `public/robots.txt`, `public/sitemap.xml`; `app.json` (`web.output: "static"`).
 - **Produz:**
   - cabeçalho e rodapé no web;
@@ -120,12 +120,12 @@
   - `tsc`, `lint` e build estático;
   - conferência no navegador em 1280 px e 390 px.
 
-### Tarefa 6: Envio direto ao Blob
+### Task 6: Envio direto ao Blob
 - **Arquivos:** `uploads/` (Node: `api/token.js`, `package.json`); `mobile/src/lib/upload.ts`.
 - **Produz:** token só com o nosso JWT, caminho `incoming/{userId}/{uuid}.{ext}`, limites por categoria; o app escolhe o caminho por `GET /config`.
 - **Testes:** `node --test` do validador de pedido (JWT inválido, caminho de outro usuário, tipo proibido).
 
-### Tarefa 7: Vercel, lojas e documentação
+### Task 7: Vercel, lojas e documentação
 - **Arquivos:** `vercel.json`, `backend/Dockerfile` (PORT), `mobile/eas.json`, `app.json` (identificadores), `README.md`, `docs/publicar.md`.
 - **Verificação:**
   - `vercel build` local, se o CLI estiver disponível;
