@@ -163,9 +163,14 @@ def cancel(db: Session, b: Booking, user: User, now: datetime) -> Booking:
         if who == "LOCADOR":  # o cliente se programou: o locador que desiste paga multa a ele
             penalty = (b.subtotal_cents * settings.owner_cancel_penalty_bps + 5000) // 10000
             if penalty:
+                # Só repassa ao cliente o que sai do saldo do locador; o resto é dívida dele e
+                # crédito pendente do cliente (a plataforma não paga do próprio bolso).
+                owner_id = b.equipment.owner_id
+                collected = min(penalty, max(0, ledger.balance(db, owner_id)["available_cents"]))
                 b.owner_penalty_cents = penalty
-                get_provider().payout(b.customer_id, penalty)
-                ledger.record_owner_penalty(db, b, penalty, b.equipment.owner_id)
+                ledger.record_owner_penalty(db, b, penalty, collected, owner_id)
+                if collected:
+                    get_provider().payout(b.customer_id, collected)
     db.commit()
     return b
 
@@ -286,8 +291,16 @@ def settle_contest_windows(db: Session, now: datetime) -> None:
         )
     ).all()
     for b in rows:
-        b.charge_contest = "ENCERRADA"
-        _release_if_settled(db, b, now)
+        # Atômico: se a contestação chegou no último instante, ela vence e nada é liberado.
+        result = db.execute(
+            update(Booking)
+            .where(Booking.id == b.id, Booking.charge_contest.is_(None), Booking.charge_contest_until < now)
+            .values(charge_contest="ENCERRADA")
+            .execution_options(synchronize_session=False)
+        )
+        db.refresh(b)
+        if result.rowcount == 1:
+            _release_if_settled(db, b, now)
     if rows:
         db.commit()
 

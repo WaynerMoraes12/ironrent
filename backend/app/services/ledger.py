@@ -57,10 +57,15 @@ def balance(db: Session, user_id: int) -> dict:
 
 
 
-def record_owner_penalty(db: Session, booking: Booking, amount: int, owner_id: int) -> None:
-    """Locador que cancela locação paga: a multa sai do saldo dele e vai para o cliente."""
+def record_owner_penalty(db: Session, booking: Booking, amount: int, collected: int, owner_id: int) -> None:
+    """Locador que cancela locação paga: a multa sai do saldo dele (pode ficar negativo) e vai para o cliente.
+
+    `collected` (já coberto pelo saldo do locador) é pago na hora; o restante fica como crédito
+    pendente do cliente, a pagar quando o locador quitar a dívida.
+    """
     _add(db, booking, owner_id, "OWNER_PENALTY", -amount)
-    _add(db, booking, booking.customer_id, "COMPENSATION", amount)
+    _add(db, booking, booking.customer_id, "COMPENSATION", collected)
+    _add(db, booking, booking.customer_id, "COMPENSATION", amount - collected, available=False)
 
 
 def record_partial_refund(

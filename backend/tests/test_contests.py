@@ -155,3 +155,86 @@ def test_early_return_refunds_unused_days(client, db, clock, owner, customer, eq
     assert refunded(db, b["id"]) == sub
     assert balance(client, owner) == {"pending_cents": 0, "available_cents": b["payout_cents"] - payout}
     assert ledger_sum(db, b["id"]) == 0
+
+
+class _PayoutSpy:
+    def __init__(self):
+        from app.payments.simulated import SimulatedProvider
+
+        self.inner, self.payouts = SimulatedProvider(), []
+
+    def charge(self, *a):
+        return self.inner.charge(*a)
+
+    def refund(self, *a):
+        return self.inner.refund(*a)
+
+    def payout(self, user_id, amount):
+        self.payouts.append(amount)
+        return self.inner.payout(user_id, amount)
+
+
+def test_penalty_paid_to_customer_only_from_what_the_owner_has(client, db, owner, customer, eq, monkeypatch):
+    from app.services import booking as svc
+
+    spy = _PayoutSpy()
+    monkeypatch.setattr(svc, "get_provider", lambda: spy)
+    b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    r = post(client, owner, f"/bookings/{b['id']}/cancel")  # locador sem saldo nenhum
+    penalty = r.json()["owner_penalty_cents"]
+    assert penalty > 0
+    assert sum(spy.payouts) == 0  # a plataforma não paga do próprio bolso
+    assert balance(client, owner)["available_cents"] == -penalty  # vira dívida do locador
+    pending = db.scalar(select(func.sum(models.LedgerEntry.amount_cents)).where(
+        models.LedgerEntry.booking_id == b["id"], models.LedgerEntry.kind == "COMPENSATION",
+        models.LedgerEntry.available.is_(False)))
+    assert pending == penalty  # crédito do cliente, a receber quando o locador pagar
+    assert ledger_sum(db, b["id"]) == 0
+
+
+def test_penalty_is_paid_at_once_when_the_owner_has_balance(client, db, clock, owner, customer, make_user, eq, monkeypatch):
+    from app.services import booking as svc
+
+    other = make_user("Outro cliente")  # locação concluída antes: o locador tem saldo
+    done = paid_booking(client, other, eq["id"], start="2027-03-02", end="2027-03-03")
+    clock.set("2027-03-02T12:00:00")
+    post(client, owner, f"/bookings/{done['id']}/start")
+    clock.set("2027-03-03T18:00:00")
+    post(client, owner, f"/bookings/{done['id']}/return", json={"items": [], "returned_date": "2027-03-03"})
+    spy = _PayoutSpy()
+    monkeypatch.setattr(svc, "get_provider", lambda: spy)
+    b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    penalty = post(client, owner, f"/bookings/{b['id']}/cancel").json()["owner_penalty_cents"]
+    assert spy.payouts == [penalty]
+    assert balance(client, owner)["available_cents"] == done["payout_cents"] - penalty
+
+
+def test_closing_the_window_never_overwrites_a_contest(client, db, clock, owner, customer, eq):
+    from app.services import booking as svc
+
+    b = no_show(client, clock, owner, customer, eq)
+    # a contestação chega no último instante e a varredura roda logo depois, com leitura antiga
+    db.execute(models.Booking.__table__.update().where(models.Booking.id == b["id"]).values(
+        charge_contest="ABERTA", charge_contest_reason="no limite"))
+    db.commit()
+    stale_now = clock.now.replace(day=20)
+    real_scalars = db.scalars
+
+    def stale_select(stmt):  # devolve a locação como se a contestação ainda não existisse
+        rows = real_scalars(stmt).all()
+        if not rows:
+            row = db.get(models.Booking, b["id"])
+            from sqlalchemy.orm.attributes import set_committed_value
+
+            set_committed_value(row, "charge_contest", None)  # leitura antiga em memória (não é alteração)
+            rows = [row]
+        return type("R", (), {"all": lambda self: rows})()
+
+    db.scalars = stale_select
+    try:
+        svc.settle_contest_windows(db, stale_now)
+    finally:
+        db.scalars = real_scalars
+    db.expire_all()
+    assert db.get(models.Booking, b["id"]).charge_contest == "ABERTA"
+    assert balance(client, owner)["available_cents"] == 0

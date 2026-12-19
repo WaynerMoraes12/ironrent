@@ -435,9 +435,30 @@ def test_rejected_photo_stays_hidden_and_owner_sees_why(client, owner, admin, us
 def test_photos_sent_before_approval_are_approved_with_the_listing(client, owner, admin, use_segmenter):
     eq = create_equipment(client, owner)
     upload(client, owner, eq["id"])
-    send(client, owner, eq["id"])
-    assert client.post(f"/admin/equipments/{eq['id']}/approve", headers=auth(admin)).status_code == 200
+    seen = send(client, owner, eq["id"]).json()
+    r = client.post(f"/admin/equipments/{eq['id']}/approve", json={"photo_ids": [seen["id"]]}, headers=auth(admin))
+    assert r.status_code == 200
     assert [p["review_status"] for p in _public_photos(client, eq["id"])] == ["APROVADA"]
+
+
+def test_photo_sent_while_admin_reviews_is_not_approved_blindly(client, owner, admin, use_segmenter):
+    eq = create_equipment(client, owner)
+    upload(client, owner, eq["id"])
+    seen = send(client, owner, eq["id"]).json()  # o admin abriu a tela com esta foto
+    late = send(client, owner, eq["id"]).json()  # chegou enquanto o admin decidia
+    r = client.post(f"/admin/equipments/{eq['id']}/approve", json={"photo_ids": [seen["id"]]}, headers=auth(admin))
+    assert r.status_code == 200
+    assert [p["id"] for p in _public_photos(client, eq["id"])] == [seen["id"]]
+    assert [q["photo"]["id"] for q in client.get("/admin/photos", headers=auth(admin)).json()] == [late["id"]]
+
+
+def test_approving_without_listing_photos_leaves_them_for_moderation(client, owner, admin, use_segmenter):
+    eq = create_equipment(client, owner)
+    upload(client, owner, eq["id"])
+    p = send(client, owner, eq["id"]).json()
+    assert client.post(f"/admin/equipments/{eq['id']}/approve", headers=auth(admin)).status_code == 200
+    assert _public_photos(client, eq["id"]) == []
+    assert [q["photo"]["id"] for q in client.get("/admin/photos", headers=auth(admin)).json()] == [p["id"]]
 
 
 def test_photo_moderation_is_admin_only(client, owner, customer, admin, use_segmenter):

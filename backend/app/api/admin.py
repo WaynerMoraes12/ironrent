@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..deps import get_db, require_admin
 from ..models import Equipment, User
 from ..presenters import equipment_out
-from ..schemas import EquipmentOut, RejectIn
+from ..schemas import ApproveIn, EquipmentOut, RejectIn
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -26,14 +26,15 @@ def list_equipments(status_: str = Query("EM_ANALISE", alias="status"), _: User 
 
 
 @router.post("/equipments/{eq_id}/approve", response_model=EquipmentOut)
-def approve(eq_id: int, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+def approve(eq_id: int, data: ApproveIn | None = None, _: User = Depends(require_admin), db: Session = Depends(get_db)):
     eq = _get(db, eq_id)
     if not any(m.kind == "VIDEO" for m in eq.media):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "O anúncio precisa do vídeo de verificação para ser aprovado.")
     eq.status = "APROVADO"
     eq.rejection_reason = None
-    for p in eq.photos:  # quem aprova o anúncio viu as fotos junto
-        if p.review_status == "PENDENTE":
+    seen = set(data.photo_ids) if data else set()
+    for p in eq.photos:  # só as fotos que o admin viu; as que chegaram depois vão para a fila
+        if p.review_status == "PENDENTE" and p.id in seen:
             p.review_status = "APROVADA"
     db.commit()
     db.refresh(eq)

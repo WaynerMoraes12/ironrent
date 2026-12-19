@@ -73,6 +73,12 @@ class PhotoOut(BaseModel):
     review_reason: str | None = None
 
 
+class ApproveIn(BaseModel):
+    """Fotos que o admin viu ao aprovar o anúncio; as demais seguem para a fila de fotos."""
+
+    photo_ids: list[int] = Field(default_factory=list, max_length=100)
+
+
 class AdminPhotoOut(BaseModel):
     """Foto nova de anúncio já aprovado, aguardando moderação."""
 
