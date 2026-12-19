@@ -47,5 +47,10 @@
     "lint": "expo lint",
     "test": "node --test \"src/**/*.test.mjs\""
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.8"
+    }
+  }
 }
