@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, Date, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, UTCDateTime, utcnow
@@ -26,8 +26,8 @@ class Equipment(Base):
     category: Mapped[str] = mapped_column(String(80))
     description: Mapped[str] = mapped_column(Text, default="")
     search_text: Mapped[str] = mapped_column(Text, default="")  # nome+categoria sem acento, minúsculo
-    declared_value_cents: Mapped[int] = mapped_column(Integer)
-    daily_rate_cents: Mapped[int] = mapped_column(Integer)
+    declared_value_cents: Mapped[int] = mapped_column(BigInteger)
+    daily_rate_cents: Mapped[int] = mapped_column(BigInteger)
     units: Mapped[int] = mapped_column(Integer, default=1)
     lat: Mapped[float] = mapped_column(Float)
     lon: Mapped[float] = mapped_column(Float)
@@ -91,13 +91,13 @@ class Booking(Base):
     units: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(20), index=True)
     # Cópia das condições no momento da reserva.
-    daily_rate_cents: Mapped[int] = mapped_column(Integer)
-    declared_value_cents: Mapped[int] = mapped_column(Integer)
+    daily_rate_cents: Mapped[int] = mapped_column(BigInteger)
+    declared_value_cents: Mapped[int] = mapped_column(BigInteger)
     size_class: Mapped[str] = mapped_column(String(10))
     fee_bps: Mapped[int] = mapped_column(Integer)
-    subtotal_cents: Mapped[int] = mapped_column(Integer)
-    fee_cents: Mapped[int] = mapped_column(Integer)
-    payout_cents: Mapped[int] = mapped_column(Integer)
+    subtotal_cents: Mapped[int] = mapped_column(BigInteger)
+    fee_cents: Mapped[int] = mapped_column(BigInteger)
+    payout_cents: Mapped[int] = mapped_column(BigInteger)
     term_version: Mapped[str] = mapped_column(String(20))
     term_accepted_at: Mapped[datetime] = mapped_column(UTCDateTime)
     expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -106,10 +106,10 @@ class Booking(Base):
     returned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     returned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     extra_days: Mapped[int] = mapped_column(Integer, default=0)
-    extra_subtotal_cents: Mapped[int] = mapped_column(Integer, default=0)
+    extra_subtotal_cents: Mapped[int] = mapped_column(BigInteger, default=0)
     cancelled_by: Mapped[str | None] = mapped_column(String(12), nullable=True)  # CLIENTE | LOCADOR | SISTEMA
     damage_status: Mapped[str] = mapped_column(String(12), default="NENHUM")
-    damage_amount_cents: Mapped[int] = mapped_column(Integer, default=0)
+    damage_amount_cents: Mapped[int] = mapped_column(BigInteger, default=0)
     dispute_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
@@ -137,6 +137,6 @@ class LedgerEntry(Base):
     booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), index=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)  # None = plataforma
     kind: Mapped[str] = mapped_column(String(16))  # CHARGE|FEE|PAYOUT|REFUND|DAMAGE_CHARGE|DAMAGE_CREDIT
-    amount_cents: Mapped[int] = mapped_column(Integer)
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
     available: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

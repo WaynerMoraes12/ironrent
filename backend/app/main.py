@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import models
+from . import migrate
 from .services import segment
 from .services.media import move_legacy_documents
 from .api import admin, auth, bookings, equipments, health, meta, private_media, search
@@ -18,7 +18,7 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if create_tables:
-            models.Base.metadata.create_all(engine)
+            migrate.upgrade(engine)  # cria ou atualiza o esquema
             with SessionLocal() as db:
                 move_legacy_documents(db)
         if warm_up_models:

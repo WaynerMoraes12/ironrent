@@ -17,6 +17,8 @@ dependencies = [
   "python-multipart",
   "numpy>=2",
   "pillow>=11",
+  "alembic>=1.14",
+  "tzdata",
 ]
 
 [project.optional-dependencies]

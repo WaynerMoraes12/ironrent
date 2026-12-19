@@ -158,7 +158,9 @@ if __name__ == "__main__":
     if not seed_allowed():
         sys.exit("Recusado: dados de demonstração (senhas conhecidas) não são criados com ARGILA_ENV=production.")
 
-    models.Base.metadata.create_all(engine)
+    from app import migrate
+
+    migrate.upgrade(engine)
     with SessionLocal() as session:
         created = seed(session)
     print("Dados de demonstração criados." if created else "Dados de demonstração já existiam.")

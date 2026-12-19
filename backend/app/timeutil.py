@@ -1,8 +1,9 @@
-"""Datas de locação são dias civis no horário de Brasília (UTC−3, sem horário de verão desde 2019)."""
+"""Datas de locação são dias civis no horário de Brasília (fuso America/Sao_Paulo, com regras da base tz)."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
-BRT = timezone(timedelta(hours=-3), "BRT")
+BRT = ZoneInfo("America/Sao_Paulo")  # no Windows, a base vem do pacote tzdata
 
 
 def today_br(now: datetime) -> date:
