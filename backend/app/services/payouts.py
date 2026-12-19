@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .. import mail
@@ -84,12 +84,22 @@ def pay_compensation(db: Session, customer_id: int, booking_id: int, amount_cent
 
 def retry_waiting(db: Session, user: User, now: datetime) -> None:
     """Chave PIX nova ou corrigida: manda o que estava esperando (multas sem chave ou que falharam)."""
-    rows = db.scalars(select(Payout).where(
-        Payout.user_id == user.id, Payout.kind == "MULTA", Payout.status.in_((WAITING_KEY, "FALHOU"))
-    ))
-    for p in rows:
-        _send(db, p, now)
-    db.commit()
+    retry = (WAITING_KEY, "FALHOU")
+    with user_lock(db, user.id):
+        ids = list(db.scalars(select(Payout.id).where(
+            Payout.user_id == user.id, Payout.kind == "MULTA", Payout.status.in_(retry)
+        )))
+        for pid in ids:
+            # Reserva a linha antes de pedir o PIX: outra requisição que chegue agora não manda de novo.
+            claimed = db.execute(
+                update(Payout).where(Payout.id == pid, Payout.status.in_(retry)).values(status="PENDENTE")
+                .execution_options(synchronize_session=False)
+            ).rowcount
+            if claimed:
+                p = db.get(Payout, pid, populate_existing=True)
+                assert p is not None
+                _send(db, p, now)
+        db.commit()
 
 
 def _notify_failed(p: Payout, user: User) -> None:
@@ -113,8 +123,9 @@ def _find(db: Session, transfer: dict) -> Payout | None:
 
 def on_transfer_event(db: Session, event: str, transfer: dict, now: datetime) -> None:
     p = _find(db, transfer)
-    if p is None or p.status in ("CONCLUIDO", "FALHOU"):
-        return  # desconhecida ou já resolvida (eventos podem chegar fora de ordem)
+    if p is None or p.status == "CONCLUIDO" or (p.status == "FALHOU" and event != "TRANSFER_DONE"):
+        return  # desconhecida ou já resolvida (eventos podem chegar fora de ordem); se saiu, saiu
+    p.transfer_id = p.transfer_id or transfer.get("id")
     if event == "TRANSFER_DONE":
         p.status, p.done_at = "CONCLUIDO", now
     elif event in ("TRANSFER_FAILED", "TRANSFER_CANCELLED"):
@@ -137,4 +148,9 @@ def validate_transfer(db: Session, transfer: dict) -> bool:
         value_cents = round(float(transfer.get("value")) * 100)
     except (TypeError, ValueError):
         return False
-    return value_cents == p.amount_cents
+    if value_cents != p.amount_cents:
+        return False
+    if p.transfer_id is None:  # pedido sem resposta: guarda o id que o Asaas deu
+        p.transfer_id = transfer.get("id")
+        db.commit()
+    return True

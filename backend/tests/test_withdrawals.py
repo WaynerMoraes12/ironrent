@@ -141,3 +141,81 @@ def test_compensation_does_not_touch_owner_withdrawable_twice(client, clock, own
     assert withdraw(client, owner, before - penalty + 1).status_code == 409
     assert withdraw(client, owner, before - penalty).status_code == 201
     assert engine.quote(RATE, 1, 1, FEE_BPS)[2] > 0
+
+
+class _OneShot:
+    """Provedor cuja primeira transferência devolve o resultado dado; as demais concluem."""
+
+    is_async = True
+
+    def __init__(self, first):
+        self.first, self.sent = first, []
+
+    def transfer(self, *, amount_cents, pix_key, pix_key_type, ref, description):
+        from app.payments.provider import Transfer
+
+        self.sent.append(ref)
+        return self.first if len(self.sent) == 1 else Transfer(f"tra_{len(self.sent)}", "CONCLUIDO", "")
+
+
+def test_unanswered_transfer_keeps_money_out_until_asaas_says(client, clock, owner, customer, eq, monkeypatch):
+    from app.payments.provider import Transfer
+    from app.services import payouts
+
+    concluded(client, clock, owner, customer, eq["id"])
+    set_pix(client, owner)
+    available = balance(client, owner)["available_cents"]
+    gateway_fixture(monkeypatch)
+    monkeypatch.setattr(payouts, "get_provider", lambda: _OneShot(Transfer("", "PENDENTE", "sem resposta")))
+    assert withdraw(client, owner, available).json()["status"] == "PENDENTE"
+    assert balance(client, owner)["available_cents"] == 0  # pode ter saído: não volta ao saldo
+    w = client.get("/me/withdrawals", headers=auth(owner)).json()[0]
+    hdr = {"asaas-access-token": TOKEN}
+    ref = f"payout:{w['id']}"
+    ok = client.post("/webhooks/asaas/transfer-validation", headers=hdr,
+                     json={"type": "TRANSFER", "transfer": {"id": "tra_9", "value": available / 100, "externalReference": ref}})
+    assert ok.json() == {"status": "APPROVED"}
+    transfer_event(client, "TRANSFER_DONE", "tra_9", ref)
+    assert client.get("/me/withdrawals", headers=auth(owner)).json()[0]["status"] == "CONCLUIDO"
+
+
+def test_done_event_wins_over_a_local_failure(client, clock, owner, customer, eq, monkeypatch):
+    from app.payments.provider import Transfer
+    from app.services import payouts
+
+    concluded(client, clock, owner, customer, eq["id"])
+    set_pix(client, owner)
+    available = balance(client, owner)["available_cents"]
+    gateway_fixture(monkeypatch)
+    monkeypatch.setattr(payouts, "get_provider", lambda: _OneShot(Transfer("", "FALHOU", "recusada")))
+    assert withdraw(client, owner, available).json()["status"] == "FALHOU"
+    w = client.get("/me/withdrawals", headers=auth(owner)).json()[0]
+    transfer_event(client, "TRANSFER_DONE", "tra_7", f"payout:{w['id']}")  # o dinheiro saiu mesmo assim
+    assert client.get("/me/withdrawals", headers=auth(owner)).json()[0]["status"] == "CONCLUIDO"
+    assert balance(client, owner)["available_cents"] == 0
+
+
+def test_penalty_waiting_for_key_is_sent_once_even_if_retried_meanwhile(client, clock, owner, customer, eq, monkeypatch, db_sessionmaker):
+    from app.models import User
+    from app.payments.provider import Transfer
+    from app.services import payouts
+
+    concluded(client, clock, owner, customer, eq["id"], start="2027-03-02", end="2027-03-03")
+    b = paid_booking(client, customer, eq["id"], start="2027-03-20", end="2027-03-22")
+    client.post(f"/bookings/{b['id']}/cancel", headers=auth(owner))  # multa espera a chave do cliente
+    with db_sessionmaker() as s:
+        s.get(User, customer["_id"]).pix_key, s.get(User, customer["_id"]).pix_key_type = "cliente@teste.dev", "EMAIL"
+        s.commit()
+
+    class Reentrant(_OneShot):
+        def transfer(self, **kw):  # outra requisição chega enquanto o PIX está sendo pedido
+            if not self.sent:
+                with db_sessionmaker() as other:
+                    payouts.retry_waiting(other, other.get(User, customer["_id"]), clock.now)
+            return super().transfer(**kw)
+
+    gw = Reentrant(Transfer("tra_1", "CONCLUIDO", ""))
+    monkeypatch.setattr(payouts, "get_provider", lambda: gw)
+    with db_sessionmaker() as s:
+        payouts.retry_waiting(s, s.get(User, customer["_id"]), clock.now)
+    assert len(gw.sent) == 1

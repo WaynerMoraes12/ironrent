@@ -128,3 +128,23 @@ def test_production_url_and_network_error():
 def test_rejects_unknown_environment():
     with pytest.raises(ValueError):
         AsaasProvider("k", "homolog")
+
+
+@pytest.mark.parametrize("answer", ["sem rede", 500, 503])
+def test_transfer_without_clear_answer_stays_pending(answer):
+    """Sem resposta (ou erro do lado deles) o PIX pode ter saído: nunca vira falha, que devolveria o saldo."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if answer == "sem rede":
+            raise httpx.ConnectError("sem rede")
+        return httpx.Response(answer, text="erro interno")
+
+    p = AsaasProvider("$aact_hmlg_teste", "sandbox", today=lambda: date(2027, 3, 1),
+                      client=httpx.Client(transport=httpx.MockTransport(handler)))
+    t = p.transfer(amount_cents=10_000, pix_key="52998224725", pix_key_type="CPF", ref="payout:3", description="Saque")
+    assert t.status == "PENDENTE" and t.id == ""
+
+
+def test_transfer_refused_by_asaas_fails():
+    fake = FakeAsaas(fail={"POST /v3/transfers": "Chave PIX inválida"})
+    t = provider(fake).transfer(amount_cents=10_000, pix_key="x", pix_key_type="EVP", ref="payout:3", description="Saque")
+    assert t.status == "FALHOU" and "Chave PIX inválida" in t.message

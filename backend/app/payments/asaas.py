@@ -27,7 +27,11 @@ _TRANSFER_STATUS = {"DONE": "CONCLUIDO", "FAILED": "FALHOU", "CANCELLED": "FALHO
 
 
 class AsaasError(Exception):
-    pass
+    """definite: o Asaas recusou com clareza (4xx). Sem resposta ou erro do lado deles, não se sabe se valeu."""
+
+    def __init__(self, message: str, definite: bool) -> None:
+        super().__init__(message)
+        self.definite = definite
 
 
 def _reais(cents: int) -> float:
@@ -54,7 +58,7 @@ class AsaasProvider:
             r = self._client.request(method, self._base + path, headers=self._headers, **kw)
         except httpx.HTTPError as exc:
             log.warning("Asaas sem resposta em %s %s: %s", method, path, exc)
-            raise AsaasError("O meio de pagamento está indisponível agora. Tente de novo em instantes.") from exc
+            raise AsaasError("O meio de pagamento está indisponível agora. Tente de novo em instantes.", definite=False) from exc
         if r.status_code >= 400:
             try:
                 errors = r.json().get("errors") or []
@@ -62,7 +66,7 @@ class AsaasProvider:
             except ValueError:
                 message = r.text
             log.warning("Asaas recusou %s %s (%s): %s", method, path, r.status_code, message)
-            raise AsaasError(message or f"Erro {r.status_code} no meio de pagamento.")
+            raise AsaasError(message or f"Erro {r.status_code} no meio de pagamento.", definite=r.status_code < 500)
         return r.json() if r.content else {}
 
     # ---------- Cliente ----------
@@ -119,5 +123,6 @@ class AsaasProvider:
                 "pixAddressKeyType": pix_key_type, "description": description, "externalReference": ref,
             })
         except AsaasError as exc:
-            return Transfer("", "FALHOU", str(exc))
+            # Sem resposta clara o PIX pode ter saído: fica pendente até o webhook dizer (nunca devolve o saldo antes).
+            return Transfer("", "FALHOU" if exc.definite else "PENDENTE", str(exc))
         return Transfer(t["id"], _TRANSFER_STATUS.get(t.get("status", ""), "PENDENTE"), t.get("failReason") or "")
