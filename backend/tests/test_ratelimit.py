@@ -66,3 +66,23 @@ def test_hammering_one_email_does_not_lock_out_other_accounts(client, make_user)
     # mesmo IP (ex.: atrás de um proxy), outra conta: ainda pode tentar
     r = client.post("/auth/login", json={"email": "outra@teste.dev", "password": "errada-123456"})
     assert r.status_code == 401
+
+
+def test_limiter_forgets_keys_whose_window_has_passed():
+    from app.ratelimit import RateLimiter
+
+    now = [0.0]
+    lim = RateLimiter(clock=lambda: now[0], sweep_every=100)
+    for i in range(1000):
+        lim.hit(f"login:{i}", 5, 60)
+    now[0] = 61.0
+    for _ in range(100):
+        lim.hit("login:novo", 500, 60)
+    assert lim.size() <= 1
+
+
+def test_login_key_does_not_store_the_typed_email(client):
+    from app.ratelimit import limiter
+
+    client.post("/auth/login", json={"email": "segredo@teste.dev", "password": "errada-123456"})
+    assert all("segredo" not in k for k in limiter.keys())

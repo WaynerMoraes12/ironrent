@@ -171,3 +171,30 @@ def test_iphone_heic_photo_is_accepted(client, owner, monkeypatch):
         f"/equipments/{eq['id']}/photos", files={"file": ("IMG_0001.HEIC", buf.getvalue(), "image/heic")}, headers=auth(owner)
     )
     assert r.status_code == 201, r.text
+
+
+def test_playlist_disguised_as_video_cannot_read_server_files(client, owner, tmp_path):
+    from .helpers import create_equipment, upload
+
+    secret = tmp_path / "segredo.ts"
+    secret.write_bytes(b"SEGREDO-DO-SERVIDOR" * 100)
+    playlist = f"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nfile:{secret.as_posix()}\n#EXT-X-ENDLIST\n".encode()
+    eq = create_equipment(client, owner)
+    r = upload(client, owner, eq["id"], content=playlist)
+    assert r.status_code == 422
+    assert not any(settings.media_dir.iterdir())
+
+
+def test_webm_video_is_accepted(client, owner):
+    import subprocess
+
+    import imageio_ffmpeg
+
+    from .helpers import create_equipment, upload
+
+    out = settings.media_dir.parent / "v.webm"
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5",
+                    "-t", "1", "-c:v", "libvpx", str(out)], check=True, capture_output=True)
+    eq = create_equipment(client, owner)
+    r = upload(client, owner, eq["id"], filename="prova.webm", content=out.read_bytes())
+    assert r.status_code == 201, r.text

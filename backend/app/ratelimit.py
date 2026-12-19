@@ -9,10 +9,12 @@ Atrás de proxy, o IP do cliente vem de X-Forwarded-For apenas quando o proxy é
 
 from __future__ import annotations
 
+import hashlib
 import math
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 
 from fastapi import Depends, HTTPException, Request, status
 
@@ -22,15 +24,21 @@ from .models import User
 
 
 class RateLimiter:
-    def __init__(self) -> None:
-        self._hits: dict[str, deque[float]] = {}
+    def __init__(self, clock: Callable[[], float] = time.monotonic, sweep_every: int = 1000) -> None:
+        self._hits: dict[str, tuple[float, deque[float]]] = {}  # chave → (janela, horários)
         self._lock = threading.Lock()
+        self._clock = clock
+        self._sweep_every = sweep_every
+        self._calls = 0
 
     def hit(self, key: str, limit: int, window_s: float) -> float:
         """Registra uma tentativa. Devolve 0 se permitida, senão os segundos até liberar."""
-        now = time.monotonic()
+        now = self._clock()
         with self._lock:
-            q = self._hits.setdefault(key, deque())
+            self._calls += 1
+            if self._calls % self._sweep_every == 0:
+                self._sweep(now)
+            _, q = self._hits.setdefault(key, (window_s, deque()))
             while q and q[0] <= now - window_s:
                 q.popleft()
             if len(q) >= limit:
@@ -38,9 +46,27 @@ class RateLimiter:
             q.append(now)
             return 0.0
 
+    def _sweep(self, now: float) -> None:
+        """Esquece chaves sem tentativa dentro da janela (a memória não cresce com chaves novas)."""
+        stale = [k for k, (window, q) in self._hits.items() if not q or q[-1] <= now - window]
+        for k in stale:
+            del self._hits[k]
+
+    def size(self) -> int:
+        return len(self._hits)
+
+    def keys(self) -> list[str]:
+        with self._lock:
+            return list(self._hits)
+
     def reset(self) -> None:
         with self._lock:
             self._hits.clear()
+
+
+def hashed(value: str) -> str:
+    """Chave curta e sem o texto digitado (e-mail) guardado em memória."""
+    return hashlib.sha256(value.encode()).hexdigest()[:24]
 
 
 limiter = RateLimiter()
