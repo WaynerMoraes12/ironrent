@@ -16,6 +16,22 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    cpf_cnpj: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    pix_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    pix_key_type: Mapped[str | None] = mapped_column(String(8), nullable=True)  # CPF|CNPJ|EMAIL|PHONE|EVP
+    # Sobe a cada troca de senha: tokens antigos deixam de valer.
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class PasswordReset(Base):
+    __tablename__ = "password_resets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)  # sha256 do token do link
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
 class Equipment(Base):

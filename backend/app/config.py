@@ -30,6 +30,13 @@ class Settings:
     private_media_dir: Path = Path(os.environ.get("IRONRENT_PRIVATE_MEDIA_DIR", BASE_DIR / "media_private"))
     private_link_ttl_s: int = 3600
     cors_origins: list[str] = field(default_factory=lambda: os.environ.get("IRONRENT_CORS", "*").split(","))
+    # Endereço público do site (links nos e-mails).
+    public_url: str = os.environ.get("IRONRENT_PUBLIC_URL", "http://localhost:8081")
+    # E-mail: sem RESEND_API_KEY, os e-mails só vão para o log.
+    resend_api_key: str = os.environ.get("RESEND_API_KEY", "")
+    mail_from: str = os.environ.get("IRONRENT_MAIL_FROM", "IronRent <nao-responda@ironrent.com.br>")
+    admin_email: str = os.environ.get("IRONRENT_ADMIN_EMAIL", "")  # recebe os contatos novos
+    password_reset_minutes: int = 60
 
     # Margem da plataforma por porte (valor declarado do equipamento): quanto mais cara a máquina, menor.
     # Cada locação guarda a taxa do dia da reserva; mudar aqui só vale para as novas.
@@ -56,6 +63,7 @@ class Settings:
             "register": (10, 3600),  # por IP
             "upload": (30, 60),  # por usuário: vídeos, documentos e fotos
             "booking": (20, 60),  # por usuário
+            "forgot": (5, 3600),  # por IP: pedidos de nova senha
         }
     )
 

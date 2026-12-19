@@ -24,7 +24,7 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     except IntegrityError as exc:  # outro cadastro com o mesmo e-mail terminou antes
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Este e-mail já está cadastrado.") from exc
-    return TokenOut(token=create_token(user.id), user=UserOut.model_validate(user))
+    return TokenOut(token=create_token(user.id, user.token_version or 0), user=UserOut.model_validate(user))
 
 
 @router.post("/login", response_model=TokenOut, dependencies=[Depends(by_ip("login_ip"))])
@@ -34,7 +34,7 @@ def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == data.email.lower()))
     if user is None or not verify_password(data.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "E-mail ou senha incorretos.")
-    return TokenOut(token=create_token(user.id), user=UserOut.model_validate(user))
+    return TokenOut(token=create_token(user.id, user.token_version or 0), user=UserOut.model_validate(user))
 
 
 @router.get("/me", response_model=UserOut)

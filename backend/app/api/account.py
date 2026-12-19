@@ -1,0 +1,115 @@
+"""Minha conta: perfil (telefone, CPF/CNPJ, chave PIX) e recuperação de senha."""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from .. import mail
+from ..br import normalize_phone, normalize_pix, only_digits, valid_cpf_cnpj
+from ..config import settings
+from ..deps import current_user, get_db, get_now
+from ..models import PasswordReset, User
+from ..ratelimit import by_ip
+from ..schemas import ForgotIn, ProfileIn, ResetIn, UserOut
+from ..security import hash_password
+
+router = APIRouter(tags=["conta"])
+
+
+def _unprocessable(msg: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, msg)
+
+
+@router.get("/me", response_model=UserOut)
+def get_profile(user: User = Depends(current_user)):
+    return user
+
+
+@router.patch("/me", response_model=UserOut)
+def update_profile(data: ProfileIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    sent = data.model_fields_set
+    if "name" in sent and data.name is not None:
+        user.name = data.name.strip()
+    if "phone" in sent:
+        try:
+            user.phone = normalize_phone(data.phone) if data.phone else None
+        except ValueError as exc:
+            raise _unprocessable(str(exc)) from exc
+    if "cpf_cnpj" in sent:
+        if data.cpf_cnpj and not valid_cpf_cnpj(data.cpf_cnpj):
+            raise _unprocessable("CPF ou CNPJ inválido. Confira os números.")
+        user.cpf_cnpj = only_digits(data.cpf_cnpj) if data.cpf_cnpj else None
+    if "pix_key" in sent or "pix_key_type" in sent:
+        key = data.pix_key if "pix_key" in sent else user.pix_key
+        kind = data.pix_key_type if "pix_key_type" in sent else user.pix_key_type
+        if not key:
+            user.pix_key, user.pix_key_type = None, None
+        else:
+            if not kind:
+                raise _unprocessable("Informe o tipo da chave PIX.")
+            try:
+                user.pix_key, user.pix_key_type = normalize_pix(key, kind), kind
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
+    db.commit()
+    return user
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@router.post("/auth/forgot", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(by_ip("forgot"))])
+def forgot_password(data: ForgotIn, db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    # Sempre 204: a resposta não revela se o e-mail tem conta.
+    user = db.scalar(select(User).where(User.email == data.email.lower()))
+    if user is not None:
+        # Um link novo invalida os anteriores.
+        db.execute(
+            update(PasswordReset)
+            .where(PasswordReset.user_id == user.id, PasswordReset.used_at.is_(None))
+            .values(used_at=now)
+        )
+        token = secrets.token_urlsafe(32)
+        db.add(PasswordReset(
+            user_id=user.id, token_hash=_token_hash(token),
+            expires_at=now + timedelta(minutes=settings.password_reset_minutes), created_at=now,
+        ))
+        db.commit()
+        mail.send(
+            user.email,
+            "Crie uma nova senha no IronRent",
+            f"Olá, {user.name}.\n\nRecebemos um pedido para criar uma nova senha. Use o link abaixo em até "
+            f"{settings.password_reset_minutes} minutos:\n\n{mail.link('/redefinir-senha?token=' + token)}\n\n"
+            "Se não foi você, ignore este e-mail: sua senha continua a mesma.",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/auth/reset", status_code=status.HTTP_204_NO_CONTENT)
+def reset_password(data: ResetIn, db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    reset = db.scalar(select(PasswordReset).where(PasswordReset.token_hash == _token_hash(data.token)))
+    if reset is None or reset.expires_at <= now:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Link inválido ou expirado. Peça um novo.")
+    # Marca como usado só se ainda não foi: dois envios simultâneos não trocam a senha duas vezes.
+    claimed = db.execute(
+        update(PasswordReset).where(PasswordReset.id == reset.id, PasswordReset.used_at.is_(None)).values(used_at=now)
+    ).rowcount
+    if claimed != 1:
+        db.rollback()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Link inválido ou expirado. Peça um novo.")
+    user = db.get(User, reset.user_id)
+    assert user is not None
+    user.password_hash = hash_password(data.password)
+    user.token_version = (user.token_version or 0) + 1  # derruba as sessões abertas
+    db.commit()
+    mail.send(user.email, "Sua senha do IronRent foi trocada",
+              f"Olá, {user.name}.\n\nSua senha acabou de ser trocada. Se não foi você, responda pelo formulário "
+              f"de contato: {mail.link('/contato')}")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

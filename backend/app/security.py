@@ -22,14 +22,15 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_token(user_id: int) -> str:
+def create_token(user_id: int, version: int = 0) -> str:
     exp = datetime.now(timezone.utc) + timedelta(hours=settings.token_ttl_hours)
-    return jwt.encode({"sub": str(user_id), "exp": exp}, settings.secret_key, algorithm="HS256")
+    return jwt.encode({"sub": str(user_id), "v": version, "exp": exp}, settings.secret_key, algorithm="HS256")
 
 
-def decode_token(token: str) -> int | None:
+def decode_token(token: str) -> tuple[int, int] | None:
+    """(id do usuário, versão do token) ou None se inválido."""
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=["HS256"])
-        return int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
+        return int(payload["sub"]), int(payload.get("v", 0))
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None

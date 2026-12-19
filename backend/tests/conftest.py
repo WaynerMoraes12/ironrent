@@ -32,6 +32,16 @@ class Clock:
 
 
 @pytest.fixture(autouse=True)
+def outbox(monkeypatch):
+    """Caixa de saída de e-mail limpa a cada teste."""
+    from app import mail
+
+    mailer = mail.ConsoleMailer()
+    monkeypatch.setattr(mail, "get_mailer", lambda: mailer)
+    return mailer.outbox
+
+
+@pytest.fixture(autouse=True)
 def fresh_rate_limits():
     from app.ratelimit import limiter
 

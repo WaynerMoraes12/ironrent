@@ -23,12 +23,20 @@ def get_now() -> datetime:
     return utcnow()
 
 
+def _user_from(creds: HTTPAuthorizationCredentials | None, db: Session) -> User | None:
+    decoded = decode_token(creds.credentials) if creds else None
+    if decoded is None:
+        return None
+    user = db.get(User, decoded[0])
+    # Token emitido antes da última troca de senha não vale mais.
+    return user if user is not None and (user.token_version or 0) == decoded[1] else None
+
+
 def current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
 ) -> User:
-    user_id = decode_token(creds.credentials) if creds else None
-    user = db.get(User, user_id) if user_id is not None else None
+    user = _user_from(creds, db)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sessão inválida ou expirada. Entre novamente.")
     return user
@@ -44,5 +52,4 @@ def optional_user(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
 ) -> User | None:
-    user_id = decode_token(creds.credentials) if creds else None
-    return db.get(User, user_id) if user_id is not None else None
+    return _user_from(creds, db)

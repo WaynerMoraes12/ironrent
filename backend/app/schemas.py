@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -9,6 +11,29 @@ class UserOut(BaseModel):
     email: str
     name: str
     is_admin: bool
+    phone: str | None = None
+    cpf_cnpj: str | None = None
+    pix_key: str | None = None
+    pix_key_type: str | None = None
+
+
+class ProfileIn(BaseModel):
+    """Só os campos enviados mudam; null apaga (menos o nome)."""
+
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    phone: str | None = Field(default=None, max_length=30)
+    cpf_cnpj: str | None = Field(default=None, max_length=20)
+    pix_key: str | None = Field(default=None, max_length=80)
+    pix_key_type: Literal["CPF", "CNPJ", "EMAIL", "PHONE", "EVP"] | None = None
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class RegisterIn(BaseModel):
@@ -143,7 +168,6 @@ class SearchResult(EquipmentOut):
 
 # ---------- Locações ----------
 from datetime import datetime  # noqa: E402
-from typing import Literal  # noqa: E402
 
 
 class BookingIn(BaseModel):
