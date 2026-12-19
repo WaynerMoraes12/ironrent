@@ -11,7 +11,7 @@ def test_production_requires_real_secret():
 
 
 def test_production_accepts_strong_secret():
-    validate_settings(Settings(env="production", secret_key="x" * 48, cors_origins=["https://argila.app"]))
+    validate_settings(Settings(env="production", secret_key="x" * 48, cors_origins=["https://ironrent.app"]))
 
 
 def test_dev_allows_default_secret():

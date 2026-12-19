@@ -99,8 +99,8 @@ Dado relevante da Mordor: lojas físicas ainda têm **80,22%** do canal, e **pla
 **Avaliação:**
 - 16–21% fica **no teto** da faixa. É defensável só se incluir garantia de recebimento (escrow), verificação, proteção contra danos e seguro, contrato e suporte.
 - **O escalonamento "mais caro, maior percentual" é invertido em relação ao mercado.** Exemplo: uma retroescavadeira com diária de R$ 1.500 por 5 dias dá R$ 7.500. A 21%, são R$ 1.575 de comissão, um bom motivo para fechar fora da plataforma.
-- **Decisão (19/12/2026):** o Argila passou a usar o escalonamento decrescente, 21% nas pequenas, 18,5% nas médias e 16% nas grandes. Os pontos acima descrevem a versão anterior.
-- No Argila, as faixas e percentuais ficam numa configuração. Dá para ajustar os percentuais sem mexer no resto do código. Uma **taxa dividida** entre locador e cliente ainda exigiria desenvolvimento.
+- **Decisão (19/12/2026):** o IronRent passou a usar o escalonamento decrescente, 21% nas pequenas, 18,5% nas médias e 16% nas grandes. Os pontos acima descrevem a versão anterior.
+- No IronRent, as faixas e percentuais ficam numa configuração. Dá para ajustar os percentuais sem mexer no resto do código. Uma **taxa dividida** entre locador e cliente ainda exigiria desenvolvimento.
 
 ---
 
@@ -120,8 +120,8 @@ Dado relevante da Mordor: lojas físicas ainda têm **80,22%** do canal, e **pla
 | Risco | Mitigação possível |
 |---|---|
 | **Desintermediação** (cliente e dono fecham fora) | Esconder o contato até o pagamento; dar valor só dentro da plataforma (garantia, contrato, histórico); desconto para recorrência; SaaS para locadoras |
-| **Danos e seguro** | Checklist com fotos na entrega e na devolução; caução; valor do bem comprovado por documento (já no Argila). Existe seguro "RD Equipamentos Linha Amarela" no mercado. |
-| **Fraude** (máquina que não existe) | KYC, NF ou documento do bem, vídeo com número de série e código (já no Argila), repasse retido até a devolução (já no Argila) |
+| **Danos e seguro** | Checklist com fotos na entrega e na devolução; caução; valor do bem comprovado por documento (já no IronRent). Existe seguro "RD Equipamentos Linha Amarela" no mercado. |
+| **Fraude** (máquina que não existe) | KYC, NF ou documento do bem, vídeo com número de série e código (já no IronRent), repasse retido até a devolução (já no IronRent) |
 | **Com ou sem operador** | Com operador vira prestação de serviço (ISS, responsabilidade trabalhista). No MVP, só **sem operador**. |
 | **Logística de prancha** | Começar por máquinas compactas e raio curto; frete cotado pelo dono |
 | **Oferta pouco confiável** | Locadoras profissionais primeiro; P2P depois |

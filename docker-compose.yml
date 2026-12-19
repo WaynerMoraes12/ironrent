@@ -1,5 +1,5 @@
 # Ambiente de DEMONSTRAÇÃO local: contas demo com senha conhecida e portas só em localhost.
-# Para produção: ARGILA_ENV=production, ARGILA_SECRET forte, ARGILA_CORS com a origem do app e ARGILA_SEED_DEMO desligado.
+# Para produção: IRONRENT_ENV=production, IRONRENT_SECRET forte, IRONRENT_CORS com a origem do app e IRONRENT_SEED_DEMO desligado.
 services:
   api:
     build:
@@ -8,10 +8,10 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      ARGILA_ENV: development
-      ARGILA_SEED_DEMO: "1"
+      IRONRENT_ENV: development
+      IRONRENT_SEED_DEMO: "1"
     volumes:
-      - argila-data:/data
+      - ironrent-data:/data
 
   web:
     build:
@@ -24,4 +24,4 @@ services:
       - api
 
 volumes:
-  argila-data:
+  ironrent-data:

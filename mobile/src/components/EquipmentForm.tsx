@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.superficie,
   },
   chipOn: { borderColor: colors.terracota, backgroundColor: colors.terracotaClara },
-  chipText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.argila },
+  chipText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.barro },
   pair: { flexDirection: 'row', flexWrap: 'wrap', gap: space(4) },
   half: { flexGrow: 1, flexBasis: 240 },
 });

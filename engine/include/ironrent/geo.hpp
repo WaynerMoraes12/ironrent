@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-namespace argila {
+namespace ironrent {
 
 constexpr double kEarthRadiusKm = 6371.0088;
 
@@ -18,4 +18,4 @@ std::vector<std::pair<std::size_t, double>> nearest(double lat, double lon,
                                                     const std::vector<double>& lons,
                                                     double max_km, int k);
 
-}  // namespace argila
+}  // namespace ironrent

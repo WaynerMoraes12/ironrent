@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "Argila",
-    "slug": "argila",
+    "name": "IronRent",
+    "slug": "ironrent",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "argila",
+    "scheme": "ironrent",
     "userInterfaceStyle": "light",
     "ios": {
       "icon": "./assets/expo.icon"
@@ -22,7 +22,7 @@
     "web": {
       "output": "single",
       "favicon": "./assets/images/favicon.png",
-      "name": "Argila — locação de máquinas pesadas",
+      "name": "IronRent — locação de máquinas pesadas",
       "themeColor": "#9E3B2C"
     },
     "plugins": [
@@ -39,13 +39,13 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "O Argila usa sua localização para mostrar as máquinas mais próximas."
+          "locationWhenInUsePermission": "O IronRent usa sua localização para mostrar as máquinas mais próximas."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "O Argila acessa suas fotos e vídeos para você enviar a prova de posse do equipamento."
+          "photosPermission": "O IronRent acessa suas fotos e vídeos para você enviar a prova de posse do equipamento."
         }
       ]
     ],

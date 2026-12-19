@@ -1,8 +1,8 @@
-#include "argila/pricing.hpp"
+#include "ironrent/pricing.hpp"
 
 #include <stdexcept>
 
-namespace argila {
+namespace ironrent {
 
 namespace {
 std::int64_t apply_bps(std::int64_t amount, std::int64_t bps) {
@@ -43,4 +43,4 @@ std::int64_t damage_amount(std::int64_t declared_value_cents,
     return total;
 }
 
-}  // namespace argila
+}  // namespace ironrent

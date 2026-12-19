@@ -1,7 +1,7 @@
 """Recorte da máquina (máscara de primeiro plano) com rembg, se instalado.
 
 rembg é opcional (``pip install ./backend[recorte]``). Sem ele, ou com
-``ARGILA_RECORTE=0``, ``get_segmenter`` devolve ``None`` e as fotos saem só
+``IRONRENT_RECORTE=0``, ``get_segmenter`` devolve ``None`` e as fotos saem só
 com os ajustes globais, sem trocar o fundo.
 """
 
@@ -20,13 +20,13 @@ log = logging.getLogger(__name__)
 # Recebe a foto RGB e devolve a máscara "L" do mesmo tamanho (255 = máquina).
 Segmenter = Callable[[Image.Image], Image.Image]
 
-MODEL = os.environ.get("ARGILA_RECORTE_MODELO", "isnet-general-use")
+MODEL = os.environ.get("IRONRENT_RECORTE_MODELO", "isnet-general-use")
 _loading = threading.Lock()  # carregar o modelo uma vez só, mesmo com pedidos simultâneos
 
 
 @lru_cache(maxsize=1)
 def _rembg_segmenter() -> Segmenter | None:
-    if os.environ.get("ARGILA_RECORTE", "1") == "0":
+    if os.environ.get("IRONRENT_RECORTE", "1") == "0":
         return None
     try:
         from rembg import new_session, remove

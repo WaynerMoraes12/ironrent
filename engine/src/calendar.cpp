@@ -1,8 +1,8 @@
-#include "argila/calendar.hpp"
+#include "ironrent/calendar.hpp"
 
 #include <algorithm>
 
-namespace argila {
+namespace ironrent {
 
 // Arrays de diferença: O(janelas + reservas + dias).
 std::vector<std::int64_t> free_units(std::int64_t total_units, const std::vector<Window>& windows,
@@ -50,4 +50,4 @@ bool fits(std::int64_t total_units, const std::vector<Window>& windows,
     return *std::min_element(free.begin(), free.end()) >= units;
 }
 
-}  // namespace argila
+}  // namespace ironrent

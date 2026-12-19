@@ -22,12 +22,12 @@ RUN pip install "./backend[recorte]" \
  && chmod -R a+rX /srv/models
 
 WORKDIR /srv/backend
-ENV ARGILA_DATABASE_URL=sqlite:////data/argila.db ARGILA_MEDIA_DIR=/data/media ARGILA_PRIVATE_MEDIA_DIR=/data/media_private
+ENV IRONRENT_DATABASE_URL=sqlite:////data/ironrent.db IRONRENT_MEDIA_DIR=/data/media IRONRENT_PRIVATE_MEDIA_DIR=/data/media_private
 VOLUME ["/data"]
 EXPOSE 8000
 
-RUN useradd --create-home argila && mkdir -p /data && chown argila /data
-USER argila
+RUN useradd --create-home ironrent && mkdir -p /data && chown ironrent /data
+USER ironrent
 
-# ARGILA_TRUSTED_PROXIES: IP do proxy (nginx) na frente da API; só dele o X-Forwarded-For é aceito.
-CMD ["sh", "-c", "if [ \"$ARGILA_SEED_DEMO\" = \"1\" ]; then python seed.py; fi && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips \"${ARGILA_TRUSTED_PROXIES:-127.0.0.1}\""]
+# IRONRENT_TRUSTED_PROXIES: IP do proxy (nginx) na frente da API; só dele o X-Forwarded-For é aceito.
+CMD ["sh", "-c", "if [ \"$IRONRENT_SEED_DEMO\" = \"1\" ]; then python seed.py; fi && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips \"${IRONRENT_TRUSTED_PROXIES:-127.0.0.1}\""]

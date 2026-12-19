@@ -4,7 +4,7 @@
 #include <string>
 #include <tuple>
 
-namespace argila {
+namespace ironrent {
 
 // Operações de imagem para as fotos do anúncio. Só ajustes globais e
 // composição sobre branco: nada é retocado localmente na máquina.
@@ -30,4 +30,4 @@ mask_stats(const std::string& alpha, std::int64_t width, std::int64_t height);
 std::string composite_white(const std::string& rgb, const std::string& alpha,
                             std::int64_t width, std::int64_t height);
 
-}  // namespace argila
+}  // namespace ironrent

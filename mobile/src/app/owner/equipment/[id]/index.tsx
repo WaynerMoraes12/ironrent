@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.superficie,
   },
   codeLabel: { fontFamily: fonts.semibold, fontSize: 13, color: colors.apagado },
-  code: { fontFamily: fonts.black, fontSize: 44, lineHeight: 52, letterSpacing: 8, color: colors.argila, fontVariant: ['tabular-nums'] },
+  code: { fontFamily: fonts.black, fontSize: 44, lineHeight: 52, letterSpacing: 8, color: colors.barro, fontVariant: ['tabular-nums'] },
   step: { flexDirection: 'row', gap: space(3), alignItems: 'flex-start' },
   stepNum: {
     width: 26,

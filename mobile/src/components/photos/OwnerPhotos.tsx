@@ -61,7 +61,7 @@ export function OwnerPhotos({ eq, onChange }: { eq: Equipment; onChange: (eq: Eq
     <View style={{ gap: space(3) }}>
       <T v="heading">Fotos do anúncio</T>
       <T v="small">
-        Fotografe a máquina inteira, de dia. O Argila troca o fundo por branco e ajusta a luz e a cor da foto toda, sem retocar a máquina: riscos e
+        Fotografe a máquina inteira, de dia. O IronRent troca o fundo por branco e ajusta a luz e a cor da foto toda, sem retocar a máquina: riscos e
         desgaste continuam aparecendo. A original fica guardada e o cliente pode vê-la. A primeira foto é a capa na busca.
       </T>
       <T v="small">

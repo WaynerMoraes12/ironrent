@@ -1,4 +1,4 @@
-"""Dados de demonstração do Argila.
+"""Dados de demonstração do IronRent.
 
 Uso: ``python seed.py`` (cria as tabelas se preciso). Idempotente: se o admin demo já
 existir, não faz nada. Todas as contas usam a senha ``demo1234``.
@@ -23,12 +23,12 @@ from app.timeutil import today_br
 DEMO_PASSWORD = "demo1234"
 
 USERS = [
-    ("admin@argila.dev", "Administração Argila", True),
-    ("locadora1@argila.dev", "Terra Vermelha Locações", False),
-    ("locadora2@argila.dev", "Barro Forte Máquinas", False),
-    ("locadora3@argila.dev", "Sítio Boa Vista (José Almeida)", False),
-    ("cliente1@argila.dev", "Construtora Alicerce", False),
-    ("cliente2@argila.dev", "Empreiteira Horizonte", False),
+    ("admin@ironrent.dev", "Administração IronRent", True),
+    ("locadora1@ironrent.dev", "Terra Vermelha Locações", False),
+    ("locadora2@ironrent.dev", "Barro Forte Máquinas", False),
+    ("locadora3@ironrent.dev", "Sítio Boa Vista (José Almeida)", False),
+    ("cliente1@ironrent.dev", "Construtora Alicerce", False),
+    ("cliente2@ironrent.dev", "Empreiteira Horizonte", False),
 ]
 
 # (dono, nome, categoria, valor declarado R$, diária R$, unidades, cidade, descrição)
@@ -156,7 +156,7 @@ if __name__ == "__main__":
     from app.db import SessionLocal, engine
 
     if not seed_allowed():
-        sys.exit("Recusado: dados de demonstração (senhas conhecidas) não são criados com ARGILA_ENV=production.")
+        sys.exit("Recusado: dados de demonstração (senhas conhecidas) não são criados com IRONRENT_ENV=production.")
 
     from app import migrate
 

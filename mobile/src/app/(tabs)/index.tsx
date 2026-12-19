@@ -98,7 +98,7 @@ export default function SearchScreen() {
   const header = (
     <View style={styles.header}>
       <View style={{ gap: space(1) }}>
-        <Text style={styles.brand}>Argila</Text>
+        <Text style={styles.brand}>IronRent</Text>
         <T v="body">Máquinas pesadas para alugar, da mais próxima para a mais distante.</T>
       </View>
       <Field
@@ -188,5 +188,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.terracotaClara,
   },
-  chipText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.argila },
+  chipText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.barro },
 });

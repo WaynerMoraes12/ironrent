@@ -36,7 +36,7 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
             segment.warm_up()  # a primeira foto não espera o modelo carregar
         yield
 
-    app = FastAPI(title="Argila API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="IronRent API", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

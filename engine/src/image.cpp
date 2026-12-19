@@ -1,11 +1,11 @@
-#include "argila/image.hpp"
+#include "ironrent/image.hpp"
 
 #include <algorithm>
 #include <array>
 #include <stdexcept>
 #include <vector>
 
-namespace argila {
+namespace ironrent {
 namespace {
 
 constexpr std::int64_t kBps = 10000;
@@ -131,4 +131,4 @@ std::string composite_white(const std::string& rgb, const std::string& alpha, st
     return out;
 }
 
-}  // namespace argila
+}  // namespace ironrent

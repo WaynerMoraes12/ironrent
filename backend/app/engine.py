@@ -1,6 +1,6 @@
 """Fachada do motor de cálculo.
 
-Usa o módulo C++ ``argila_engine`` quando ele está instalado; caso contrário,
+Usa o módulo C++ ``ironrent_engine`` quando ele está instalado; caso contrário,
 o fallback em Python puro, com a mesma API. ``ENGINE_NAME`` diz qual está ativo.
 """
 
@@ -9,9 +9,9 @@ from __future__ import annotations
 import os
 
 try:
-    if os.environ.get("ARGILA_FORCE_PY_ENGINE") == "1":
-        raise ImportError("fallback Python forçado por ARGILA_FORCE_PY_ENGINE")
-    import argila_engine as _impl
+    if os.environ.get("IRONRENT_FORCE_PY_ENGINE") == "1":
+        raise ImportError("fallback Python forçado por IRONRENT_FORCE_PY_ENGINE")
+    import ironrent_engine as _impl
 
     ENGINE_NAME = "cpp"
 except ImportError:  # pragma: no cover - depende do ambiente

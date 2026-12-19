@@ -171,7 +171,7 @@ const toneColors: Record<Tone, [string, string]> = {
   ok: [colors.olivaClara, '#3F5426'],
   warn: [colors.ambarClara, '#6B4F0E'],
   bad: ['#F4D5CF', colors.erro],
-  brand: [colors.terracotaClara, colors.argila],
+  brand: [colors.terracotaClara, colors.barro],
 };
 
 export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Tone }) {
@@ -329,7 +329,7 @@ const styles = StyleSheet.create({
   },
   choiceActive: { borderColor: colors.terracota, backgroundColor: colors.terracotaClara },
   choiceText: { fontFamily: fonts.medium, fontSize: 14, color: colors.carvao },
-  choiceTextActive: { color: colors.argila, fontFamily: fonts.semibold },
+  choiceTextActive: { color: colors.barro, fontFamily: fonts.semibold },
   badge: { alignSelf: 'flex-start', paddingHorizontal: space(2), paddingVertical: 3, borderRadius: radius.sm },
   badgeText: { fontFamily: fonts.semibold, fontSize: 12 },
   notice: { padding: space(3.5), borderRadius: radius.md, borderLeftWidth: 4, gap: space(1) },

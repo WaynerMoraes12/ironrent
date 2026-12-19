@@ -116,7 +116,7 @@ export function ReviewCard({ eq, onDone }: { eq: Equipment; onDone: (message: st
 const styles = StyleSheet.create({
   card: { gap: space(4), padding: space(4), backgroundColor: colors.superficie, borderRadius: radius.md, borderWidth: 1, borderColor: colors.linha },
   codeRow: { gap: space(1) },
-  code: { fontFamily: fonts.black, fontSize: 32, letterSpacing: 6, color: colors.argila },
+  code: { fontFamily: fonts.black, fontSize: 32, letterSpacing: 6, color: colors.barro },
   doc: { fontFamily: fonts.medium, fontSize: 15, color: colors.terracota, textDecorationLine: 'underline' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3) },
   action: { flexGrow: 1, flexBasis: 160 },

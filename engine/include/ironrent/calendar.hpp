@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace argila {
+namespace ironrent {
 
 // Dias são ordinais inteiros; todos os intervalos são inclusivos.
 using Window = std::pair<std::int64_t, std::int64_t>;
@@ -21,4 +21,4 @@ bool fits(std::int64_t total_units, const std::vector<Window>& windows,
           const std::vector<Booking>& bookings, std::int64_t start, std::int64_t end,
           std::int64_t units);
 
-}  // namespace argila
+}  // namespace ironrent

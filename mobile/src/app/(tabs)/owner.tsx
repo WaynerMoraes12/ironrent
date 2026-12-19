@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.linha,
   },
-  balanceValue: { fontFamily: fonts.black, fontSize: 28, lineHeight: 34, color: colors.argila, fontVariant: ['tabular-nums'] },
+  balanceValue: { fontFamily: fonts.black, fontSize: 28, lineHeight: 34, color: colors.barro, fontVariant: ['tabular-nums'] },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   eqRow: { flexDirection: 'row', gap: space(3.5), paddingVertical: space(3.5), borderBottomWidth: 1, borderBottomColor: colors.linha, alignItems: 'center' },
   rate: { fontFamily: fonts.bold, fontSize: 15, color: colors.carvao, fontVariant: ['tabular-nums'] },

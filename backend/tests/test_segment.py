@@ -15,7 +15,7 @@ def test_model_that_fails_to_load_means_no_segmenter(monkeypatch):
     fake.new_session = broken
     fake.remove = lambda *a, **k: None
     monkeypatch.setitem(sys.modules, "rembg", fake)
-    monkeypatch.delenv("ARGILA_RECORTE", raising=False)
+    monkeypatch.delenv("IRONRENT_RECORTE", raising=False)
     segment._rembg_segmenter.cache_clear()
     try:
         assert segment.get_segmenter() is None
@@ -24,7 +24,7 @@ def test_model_that_fails_to_load_means_no_segmenter(monkeypatch):
 
 
 def test_disabled_by_env(monkeypatch):
-    monkeypatch.setenv("ARGILA_RECORTE", "0")
+    monkeypatch.setenv("IRONRENT_RECORTE", "0")
     segment._rembg_segmenter.cache_clear()
     try:
         assert segment.get_segmenter() is None
@@ -62,7 +62,7 @@ def test_concurrent_first_calls_load_the_model_once(monkeypatch):
     fake.new_session = slow_session
     fake.remove = lambda *a, **k: None
     monkeypatch.setitem(sys.modules, "rembg", fake)
-    monkeypatch.delenv("ARGILA_RECORTE", raising=False)
+    monkeypatch.delenv("IRONRENT_RECORTE", raising=False)
     segment._rembg_segmenter.cache_clear()
     try:
         threads = [threading.Thread(target=segment.get_segmenter) for _ in range(3)]

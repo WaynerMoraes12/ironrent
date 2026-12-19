@@ -1,9 +1,9 @@
 import { Platform, TextStyle } from 'react-native';
 
-/** Paleta vermelho-terroso do Argila. */
+/** Paleta vermelho-terroso do IronRent. */
 export const colors = {
   terracota: '#9E3B2C', // primária: ações, marca
-  argila: '#5C2018', // escura: títulos fortes, cabeçalho
+  barro: '#5C2018', // escura: títulos fortes, cabeçalho
   cobre: '#C8693F', // destaque: seleção, foco
   areia: '#F6EFE9', // fundo
   carvao: '#2A1A16', // texto
@@ -30,7 +30,7 @@ export const fonts = {
 
 /** Escala tipográfica (razão ~1,25). */
 export const type: Record<'display' | 'title' | 'heading' | 'body' | 'small' | 'tiny', TextStyle> = {
-  display: { fontFamily: fonts.black, fontSize: 32, lineHeight: 36, letterSpacing: -0.6, color: colors.argila },
+  display: { fontFamily: fonts.black, fontSize: 32, lineHeight: 36, letterSpacing: -0.6, color: colors.barro },
   title: { fontFamily: fonts.bold, fontSize: 22, lineHeight: 28, letterSpacing: -0.3, color: colors.carvao },
   heading: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 22, color: colors.carvao },
   body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22, color: colors.carvao },

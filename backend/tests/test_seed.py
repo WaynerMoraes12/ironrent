@@ -16,7 +16,7 @@ def count(db, model, *where):
 def test_seed_creates_demo_data(db):
     seed(db, NOW)
     assert count(db, models.User) == 6
-    admin = db.scalar(select(models.User).where(models.User.email == "admin@argila.dev"))
+    admin = db.scalar(select(models.User).where(models.User.email == "admin@ironrent.dev"))
     assert admin.is_admin and verify_password(DEMO_PASSWORD, admin.password_hash)
     assert count(db, models.Equipment, models.Equipment.status == "APROVADO") >= 18
     assert count(db, models.Equipment, models.Equipment.status == "EM_ANALISE") >= 1

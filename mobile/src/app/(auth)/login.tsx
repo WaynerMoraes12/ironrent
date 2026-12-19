@@ -30,7 +30,7 @@ export default function Login() {
 
   return (
     <Screen maxWidth={440}>
-      <T v="display">Argila</T>
+      <T v="display">IronRent</T>
       <T v="body">Locação de máquinas pesadas entre quem tem e quem precisa.</T>
       <View style={{ gap: space(4), marginTop: space(2) }}>
         <Field label="E-mail" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
@@ -43,9 +43,9 @@ export default function Login() {
       </View>
       <Notice title="Contas de demonstração">
         <T v="small">Senha de todas: demo1234</T>
-        <T v="small" selectable>cliente1@argila.dev (cliente)</T>
-        <T v="small" selectable>locadora1@argila.dev (locador)</T>
-        <T v="small" selectable>admin@argila.dev (administração)</T>
+        <T v="small" selectable>cliente1@ironrent.dev (cliente)</T>
+        <T v="small" selectable>locadora1@ironrent.dev (locador)</T>
+        <T v="small" selectable>admin@ironrent.dev (administração)</T>
       </Notice>
     </Screen>
   );

@@ -18,7 +18,7 @@ import type {
 } from './types';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
-const TOKEN_KEY = 'argila.token';
+const TOKEN_KEY = 'ironrent.token';
 
 export class ApiError extends Error {
   constructor(

@@ -6,7 +6,7 @@ import pytest
 
 from app import engine_fallback as py
 
-cpp = pytest.importorskip("argila_engine")
+cpp = pytest.importorskip("ironrent_engine")
 
 N = 500
 

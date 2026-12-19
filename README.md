@@ -1,8 +1,8 @@
-# Argila
+# IronRent
 
 [![CI](https://github.com/WaynerMoraes12/argila/actions/workflows/ci.yml/badge.svg)](https://github.com/WaynerMoraes12/argila/actions/workflows/ci.yml)
 
-Marketplace de locação de máquinas pesadas de construção. Funciona como uma locadora de carros, mas para retroescavadeiras, escavadeiras, rolos e geradores. Funciona no navegador e como app Android/iOS, a partir do mesmo código. "Argila" é um nome provisório.
+Marketplace de locação de máquinas pesadas de construção. Funciona como uma locadora de carros, mas para retroescavadeiras, escavadeiras, rolos e geradores. Funciona no navegador e como app Android/iOS, a partir do mesmo código. "IronRent" é um nome provisório.
 
 - **Locadores** cadastram as máquinas e provam que elas existem com um vídeo guiado (e documentos, se tiverem). Também liberam períodos de disponibilidade e definem a diária.
 - **Clientes** buscam pelo nome da máquina e veem primeiro a mais próxima. Depois escolhem as datas, pré-reservam e pagam pela plataforma.
@@ -43,7 +43,7 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 
 ### Fotos com fundo branco, sem mentir sobre a máquina
 
-Locador costuma mandar foto escura, com tom azulado e o canteiro de obras ao fundo. O Argila trata a foto, mas segue regras para não enganar o cliente:
+Locador costuma mandar foto escura, com tom azulado e o canteiro de obras ao fundo. O IronRent trata a foto, mas segue regras para não enganar o cliente:
 
 - **Pode:**
   - trocar o fundo por branco;
@@ -78,7 +78,7 @@ O recorte usa o modelo `isnet-general-use` via [rembg](https://github.com/daniel
 ```
  Expo / React Native  ──HTTP──▶  FastAPI (Python)  ──▶  SQLite (via SQLAlchemy)
  (web + Android + iOS)               │
-                                     ├──▶ argila_engine (C++17, pybind11)
+                                     ├──▶ ironrent_engine (C++17, pybind11)
                                      │      distância e ordenação, porte/margem/dano,
                                      │      calendário de unidades livres, imagem
                                      │      (fallback em Python/numpy, mesmo resultado)
@@ -143,18 +143,18 @@ Todas usam a senha `demo1234`.
 
 | Conta | Papel |
 |---|---|
-| `admin@argila.dev` | moderação |
-| `locadora1@argila.dev`, `locadora2@argila.dev`, `locadora3@argila.dev` | locadoras |
-| `cliente1@argila.dev`, `cliente2@argila.dev` | clientes |
+| `admin@ironrent.dev` | moderação |
+| `locadora1@ironrent.dev`, `locadora2@ironrent.dev`, `locadora3@ironrent.dev` | locadoras |
+| `cliente1@ironrent.dev`, `cliente2@ironrent.dev` | clientes |
 
-O seed se recusa a rodar com `ARGILA_ENV=production`. Em produção, defina `ARGILA_SECRET` com 32 caracteres aleatórios ou mais e `ARGILA_CORS` com a origem do app (sem `*`).
+O seed se recusa a rodar com `IRONRENT_ENV=production`. Em produção, defina `IRONRENT_SECRET` com 32 caracteres aleatórios ou mais e `IRONRENT_CORS` com a origem do app (sem `*`).
 
 ### Testes
 
 ```bash
 cd backend && python -m pytest -q                              # motor C++
-cd backend && ARGILA_FORCE_PY_ENGINE=1 python -m pytest -q     # fallback Python
-cmake -S engine -B engine/build -DARGILA_BUILD_PYTHON=OFF -DARGILA_BUILD_TESTS=ON \
+cd backend && IRONRENT_FORCE_PY_ENGINE=1 python -m pytest -q     # fallback Python
+cmake -S engine -B engine/build -DIRONRENT_BUILD_PYTHON=OFF -DIRONRENT_BUILD_TESTS=ON \
   && cmake --build engine/build && ctest --test-dir engine/build
 cd mobile && npx tsc --noEmit && npx expo lint && npm test
 ```
@@ -167,7 +167,7 @@ Resumo da [pesquisa de mercado](docs/pesquisa-de-mercado.md), feita em dezembro 
 
 - **Tamanho:** a locação de equipamentos no Brasil movimentou R$ 49,4 bi em 2025, entre cerca de 50 mil empresas.
 - **Histórico:** o modelo de pessoa para pessoa puro tem histórico fraco lá fora.
-- **Margem:** o mercado cobra percentual menor das máquinas mais caras, e o Argila segue essa lógica. Ainda assim, 16% a 21% fica no teto da faixa praticada.
+- **Margem:** o mercado cobra percentual menor das máquinas mais caras, e o IronRent segue essa lógica. Ainda assim, 16% a 21% fica no teto da faixa praticada.
 - **Caminho mais promissor:** reunir pequenas e médias locadoras regionais, com foco em máquinas compactas e médias.
 
 ## Design e decisões
@@ -177,7 +177,7 @@ Resumo da [pesquisa de mercado](docs/pesquisa-de-mercado.md), feita em dezembro 
 
 ## Créditos
 
-A foto da retroescavadeira nos prints é "Case 580 Super L backhoe loader", de Joedamadman ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Case_580_Super_L_backhoe_loader_-_1.jpg)), sob licença [CC BY 2.0](https://creativecommons.org/licenses/by/2.0). Nos prints, ela aparece escurecida de propósito e depois tratada pelo Argila.
+A foto da retroescavadeira nos prints é "Case 580 Super L backhoe loader", de Joedamadman ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Case_580_Super_L_backhoe_loader_-_1.jpg)), sob licença [CC BY 2.0](https://creativecommons.org/licenses/by/2.0). Nos prints, ela aparece escurecida de propósito e depois tratada pelo IronRent.
 
 ## Licença
 

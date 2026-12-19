@@ -4,10 +4,10 @@
 #include <cstdlib>
 #include <stdexcept>
 
-#include "argila/calendar.hpp"
-#include "argila/geo.hpp"
-#include "argila/image.hpp"
-#include "argila/pricing.hpp"
+#include "ironrent/calendar.hpp"
+#include "ironrent/geo.hpp"
+#include "ironrent/image.hpp"
+#include "ironrent/pricing.hpp"
 
 static int failures = 0;
 
@@ -20,7 +20,7 @@ static int failures = 0;
     } while (0)
 
 int main() {
-    using namespace argila;
+    using namespace ironrent;
 
     CHECK(std::fabs(haversine_km(-23.5505, -46.6333, -22.9068, -43.1729) - 360.7) < 1.0);
 
@@ -93,6 +93,6 @@ int main() {
         CHECK(bad);
     }
 
-    if (failures == 0) std::puts("argila_tests: todos os testes passaram");
+    if (failures == 0) std::puts("ironrent_tests: todos os testes passaram");
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

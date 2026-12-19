@@ -5,7 +5,7 @@
 #include <tuple>
 #include <vector>
 
-namespace argila {
+namespace ironrent {
 
 // Dinheiro em centavos; percentuais em basis points (10000 = 100%).
 constexpr std::int64_t kBpsDenominator = 10000;
@@ -25,4 +25,4 @@ std::tuple<std::int64_t, std::int64_t, std::int64_t> quote(std::int64_t daily_ra
 std::int64_t damage_amount(std::int64_t declared_value_cents,
                            const std::vector<std::int64_t>& pcts_bps);
 
-}  // namespace argila
+}  // namespace ironrent

@@ -1,6 +1,6 @@
 """Motor de cálculo em Python puro.
 
-Mesma API do módulo C++ ``argila_engine``. É usado quando o módulo compilado não
+Mesma API do módulo C++ ``ironrent_engine``. É usado quando o módulo compilado não
 está disponível e serve de referência nos testes de paridade.
 
 Convenções: dinheiro em centavos (int), percentuais em basis points (10000 = 100%),

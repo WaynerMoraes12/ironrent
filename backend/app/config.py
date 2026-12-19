@@ -1,4 +1,4 @@
-"""Configuração do Argila. Valores de negócio ficam aqui para poderem ser ajustados."""
+"""Configuração do IronRent. Valores de negócio ficam aqui para poderem ser ajustados."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Só para desenvolvimento local. Em produção, ARGILA_SECRET é obrigatório (ver validate_settings).
-DEV_SECRET = "dev-inseguro-troque-em-producao-argila-2026"
+# Só para desenvolvimento local. Em produção, IRONRENT_SECRET é obrigatório (ver validate_settings).
+DEV_SECRET = "dev-inseguro-troque-em-producao-ironrent-2026"
 
 
 @dataclass(frozen=True)
@@ -21,15 +21,15 @@ class SizeTier:
 
 @dataclass
 class Settings:
-    env: str = os.environ.get("ARGILA_ENV", "development")
-    database_url: str = os.environ.get("ARGILA_DATABASE_URL", f"sqlite:///{BASE_DIR / 'argila.db'}")
-    secret_key: str = os.environ.get("ARGILA_SECRET", DEV_SECRET)
+    env: str = os.environ.get("IRONRENT_ENV", "development")
+    database_url: str = os.environ.get("IRONRENT_DATABASE_URL", f"sqlite:///{BASE_DIR / 'ironrent.db'}")
+    secret_key: str = os.environ.get("IRONRENT_SECRET", DEV_SECRET)
     token_ttl_hours: int = 24 * 7
-    media_dir: Path = Path(os.environ.get("ARGILA_MEDIA_DIR", BASE_DIR / "media"))  # público (/media)
+    media_dir: Path = Path(os.environ.get("IRONRENT_MEDIA_DIR", BASE_DIR / "media"))  # público (/media)
     # Documentos de posse: fora do diretório público, servidos só por link assinado e temporário.
-    private_media_dir: Path = Path(os.environ.get("ARGILA_PRIVATE_MEDIA_DIR", BASE_DIR / "media_private"))
+    private_media_dir: Path = Path(os.environ.get("IRONRENT_PRIVATE_MEDIA_DIR", BASE_DIR / "media_private"))
     private_link_ttl_s: int = 3600
-    cors_origins: list[str] = field(default_factory=lambda: os.environ.get("ARGILA_CORS", "*").split(","))
+    cors_origins: list[str] = field(default_factory=lambda: os.environ.get("IRONRENT_CORS", "*").split(","))
 
     # Margem da plataforma por porte (valor declarado do equipamento): quanto mais cara a máquina, menor.
     # Cada locação guarda a taxa do dia da reserva; mudar aqui só vale para as novas.
@@ -97,9 +97,9 @@ class Settings:
 def validate_settings(cfg: Settings) -> None:
     """Falha na inicialização se a configuração de produção for insegura."""
     if cfg.env == "production" and (cfg.secret_key == DEV_SECRET or len(cfg.secret_key) < 32):
-        raise RuntimeError("Defina ARGILA_SECRET com pelo menos 32 caracteres aleatórios em produção.")
+        raise RuntimeError("Defina IRONRENT_SECRET com pelo menos 32 caracteres aleatórios em produção.")
     if cfg.env == "production" and "*" in cfg.cors_origins:
-        raise RuntimeError("Em produção, defina ARGILA_CORS com as origens do app (ex.: https://argila.app), sem '*'.")
+        raise RuntimeError("Em produção, defina IRONRENT_CORS com as origens do app (ex.: https://ironrent.app), sem '*'.")
 
 
 settings = Settings()
