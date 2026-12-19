@@ -47,7 +47,8 @@ class Settings:
     # Limites de requisição: nome → (tentativas, janela em segundos).
     rate_limits: dict = field(
         default_factory=lambda: {
-            "login": (10, 60),  # por IP
+            "login": (10, 60),  # por IP + e-mail
+            "login_ip": (60, 60),  # por IP, todas as contas
             "register": (10, 3600),  # por IP
             "upload": (30, 60),  # por usuário: vídeos, documentos e fotos
             "booking": (20, 60),  # por usuário
@@ -73,7 +74,7 @@ class Settings:
         default_factory=lambda: {
             "VIDEO": (200 * 1024 * 1024, {".mp4", ".mov", ".webm", ".m4v"}),
             "DOCUMENTO": (20 * 1024 * 1024, {".pdf", ".jpg", ".jpeg", ".png"}),
-            "FOTO": (10 * 1024 * 1024, {".jpg", ".jpeg", ".png", ".webp"}),
+            "FOTO": (10 * 1024 * 1024, {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}),
         }
     )
 

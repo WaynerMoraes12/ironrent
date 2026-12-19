@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .conftest import auth
+from .media_samples import tiny_video
 
 # Coordenadas de referência
 SP = (-23.5505, -46.6333)
@@ -33,7 +34,9 @@ def create_equipment(client, owner, **over) -> dict:
     return r.json()
 
 
-def upload(client, owner, eq_id: int, kind: str = "VIDEO", filename: str = "prova.mp4", content: bytes = b"\x00" * 64):
+def upload(client, owner, eq_id: int, kind: str = "VIDEO", filename: str = "prova.mp4", content: bytes | None = None):
+    if content is None:
+        content = tiny_video() if kind == "VIDEO" else b"%PDF-1.4 teste"
     return client.post(
         f"/equipments/{eq_id}/media",
         data={"kind": kind},

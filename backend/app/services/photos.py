@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 import numpy as np
+import pillow_heif
 from PIL import Image, ImageOps
 
 from .. import engine
@@ -27,7 +28,9 @@ WORK_MAX_SIDE = 1600  # lado maior da foto tratada
 STATS_MAX_SIDE = 800  # escala fixa para medir nitidez de forma comparável
 ORIGINAL_MAX_SIDE = 4000  # lado maior da original guardada (JPEG já decodifica reduzido)
 MAX_PIXELS = 50_000_000  # pelo cabeçalho, antes de decodificar (PNG/WEBP: metade)
-FORMATS = ["JPEG", "PNG", "WEBP"]
+FORMATS = ["JPEG", "PNG", "WEBP", "HEIF"]  # HEIF/HEIC: padrão das fotos do iPhone
+
+pillow_heif.register_heif_opener()
 _slots = threading.BoundedSemaphore(2)  # no máximo 2 fotos sendo tratadas ao mesmo tempo
 QUEUE_WAIT_S = 20.0  # espera máxima por uma vaga; depois disso, "tente de novo"
 
@@ -66,7 +69,7 @@ def _open(data: bytes) -> Image.Image:
     except PhotoRejected:
         raise
     except Exception as exc:  # arquivo malformado pode estourar ValueError, struct.error etc. no decodificador
-        raise PhotoRejected("Não foi possível abrir a imagem. Envie uma foto JPG, PNG ou WEBP.") from exc
+        raise PhotoRejected("Não foi possível abrir a imagem. Envie uma foto JPG, PNG, WEBP ou HEIC.") from exc
 
 
 def _jpeg(img: Image.Image, quality: int) -> bytes:

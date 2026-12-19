@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..deps import current_user, get_db
-from ..ratelimit import by_ip
+from ..ratelimit import by_ip, check, client_ip
 from ..models import User
 from ..schemas import LoginIn, RegisterIn, TokenOut, UserOut
 from ..security import create_token, hash_password, verify_password
@@ -27,8 +27,10 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     return TokenOut(token=create_token(user.id), user=UserOut.model_validate(user))
 
 
-@router.post("/login", response_model=TokenOut, dependencies=[Depends(by_ip("login"))])
-def login(data: LoginIn, db: Session = Depends(get_db)):
+@router.post("/login", response_model=TokenOut, dependencies=[Depends(by_ip("login_ip"))])
+def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
+    # Por IP + e-mail: insistir numa conta não bloqueia as outras que saem do mesmo IP.
+    check("login", f"{client_ip(request) or ''}|{data.email.lower()}")
     user = db.scalar(select(User).where(User.email == data.email.lower()))
     if user is None or not verify_password(data.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "E-mail ou senha incorretos.")

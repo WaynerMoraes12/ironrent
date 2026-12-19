@@ -29,4 +29,5 @@ EXPOSE 8000
 RUN useradd --create-home argila && mkdir -p /data && chown argila /data
 USER argila
 
-CMD ["sh", "-c", "if [ \"$ARGILA_SEED_DEMO\" = \"1\" ]; then python seed.py; fi && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# ARGILA_TRUSTED_PROXIES: IP do proxy (nginx) na frente da API; só dele o X-Forwarded-For é aceito.
+CMD ["sh", "-c", "if [ \"$ARGILA_SEED_DEMO\" = \"1\" ]; then python seed.py; fi && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips \"${ARGILA_TRUSTED_PROXIES:-127.0.0.1}\""]

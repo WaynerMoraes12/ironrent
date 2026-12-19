@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import threading
+import uuid
 from datetime import datetime as _datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy import func, select
@@ -17,6 +19,7 @@ from ..services import availability
 from ..services.media import delete_media, media_url, private_media_url, save_upload, write_media
 from ..services.photos import PhotoQueueBusy, PhotoRejected, treat_photo
 from ..services.segment import Segmenter, get_segmenter
+from ..services.video import VideoRejected, strip_metadata
 from ..services.verification import new_verification_code
 from ..text import normalize
 from ..timeutil import today_br
@@ -125,6 +128,14 @@ def upload_media(
         _check_media_limit(db, eq, kind)  # antes de receber o arquivo (pode ter 200 MB)
     private = kind == "DOCUMENTO"
     name = save_upload(file, kind, private=private)
+    if kind == "VIDEO":  # o vídeo é público: sai sem GPS/aparelho; o bruto enviado não fica
+        raw, name = name, f"{uuid.uuid4().hex}{Path(name).suffix.lower()}"
+        try:
+            strip_metadata(settings.media_dir / raw, settings.media_dir / name)
+        except VideoRejected as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        finally:
+            delete_media(raw)
     with _media_lock:
         try:
             if kind in _MEDIA_NAMES:

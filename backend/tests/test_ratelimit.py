@@ -57,3 +57,12 @@ def test_busy_database_answers_503(client, customer, monkeypatch):
     r = book(client, customer, 1)
     assert r.status_code == 503
     assert "tente de novo" in r.json()["detail"].lower()
+
+
+def test_hammering_one_email_does_not_lock_out_other_accounts(client, make_user):
+    limit = settings.rate_limits["login"][0]
+    for _ in range(limit + 1):
+        client.post("/auth/login", json={"email": "alvo@teste.dev", "password": "errada-123456"})
+    # mesmo IP (ex.: atrás de um proxy), outra conta: ainda pode tentar
+    r = client.post("/auth/login", json={"email": "outra@teste.dev", "password": "errada-123456"})
+    assert r.status_code == 401

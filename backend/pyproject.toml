@@ -19,6 +19,8 @@ dependencies = [
   "pillow>=11",
   "alembic>=1.14",
   "tzdata",
+  "pillow-heif>=0.18",
+  "imageio-ffmpeg>=0.5",
 ]
 
 [project.optional-dependencies]

@@ -2,6 +2,9 @@
 
 Vale por processo: com vários processos, cada um conta o seu. Para isso basta um
 proxy (nginx limit_req) na frente; aqui o objetivo é barrar abuso óbvio.
+
+Atrás de proxy, o IP do cliente vem de X-Forwarded-For apenas quando o proxy é confiável
+(uvicorn --forwarded-allow-ips, ver Dockerfile); senão todos dividiriam o IP do proxy.
 """
 
 from __future__ import annotations
@@ -43,7 +46,11 @@ class RateLimiter:
 limiter = RateLimiter()
 
 
-def _check(name: str, who: str) -> None:
+def client_ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
+def check(name: str, who: str) -> None:
     limit, window = settings.rate_limits[name]
     wait = limiter.hit(f"{name}:{who}", limit, window)
     if wait:
@@ -56,13 +63,15 @@ def _check(name: str, who: str) -> None:
 
 def by_ip(name: str):
     def dep(request: Request) -> None:
-        _check(name, request.client.host if request.client else "?")
+        ip = client_ip(request)
+        if ip:  # sem IP conhecido não há chave própria; nunca usar uma chave compartilhada
+            check(name, ip)
 
     return dep
 
 
 def by_user(name: str):
     def dep(user: User = Depends(current_user)) -> None:
-        _check(name, str(user.id))
+        check(name, str(user.id))
 
     return dep

@@ -129,3 +129,45 @@ def test_damage_photo_waits_in_the_same_queue_as_listing_photos(client, clock, o
     r = _damage_photo(client, owner, b["id"], real_jpeg())
     assert r.status_code == 503 and "tente de novo" in r.json()["detail"].lower()
     assert set(settings.media_dir.iterdir()) == before
+
+
+def test_verification_video_is_published_without_location(client, owner):
+    from .helpers import create_equipment, upload
+    from .media_samples import tiny_video
+
+    raw = tiny_video(with_gps=True)
+    assert b"loci" in raw and b"meu celular" in raw  # o arquivo enviado tem localização (caixa 'loci') e comentário
+    eq = create_equipment(client, owner)
+    r = upload(client, owner, eq["id"], content=raw)
+    assert r.status_code == 201, r.text
+    stored = client.get(r.json()["url"]).content
+    assert stored and b"loci" not in stored and b"meu celular" not in stored and b"mdat" in stored
+    assert len(list(settings.media_dir.iterdir())) == 1  # o bruto enviado não fica
+
+
+def test_file_that_is_not_a_video_is_refused(client, owner):
+    from .helpers import create_equipment, upload
+
+    eq = create_equipment(client, owner)
+    r = upload(client, owner, eq["id"], content=b"\x00" * 64)
+    assert r.status_code == 422
+    assert "vídeo" in r.json()["detail"]
+    assert not any(settings.media_dir.iterdir())
+
+
+def test_iphone_heic_photo_is_accepted(client, owner, monkeypatch):
+    import pillow_heif
+
+    from app.services import segment
+    from .helpers import create_equipment
+
+    monkeypatch.setattr(segment, "_rembg_segmenter", lambda: None)
+    eq = create_equipment(client, owner)
+    rng = __import__("numpy").random.default_rng(1)
+    img = Image.fromarray(rng.integers(40, 200, (600, 800, 3), dtype="uint8"))
+    buf = io.BytesIO()
+    pillow_heif.from_pillow(img).save(buf, quality=90)
+    r = client.post(
+        f"/equipments/{eq['id']}/photos", files={"file": ("IMG_0001.HEIC", buf.getvalue(), "image/heic")}, headers=auth(owner)
+    )
+    assert r.status_code == 201, r.text
