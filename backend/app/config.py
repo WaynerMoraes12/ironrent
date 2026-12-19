@@ -42,6 +42,9 @@ class Settings:
     max_active_holds_per_customer: int = 3
     default_radius_km: float = 300.0
     no_show_grace_hours: int = 24
+    charge_contest_hours: int = 72  # prazo do cliente para contestar não comparecimento ou diárias extras
+    owner_cancel_penalty_bps: int = 1000  # locador que cancela locação paga: 10% do valor, para o cliente
+    refund_unused_days: bool = True  # devolução antecipada devolve as diárias não usadas
     max_calendar_days: int = 180
 
     # Limites de requisição: nome → (tentativas, janela em segundos).

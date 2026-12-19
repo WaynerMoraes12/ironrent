@@ -114,6 +114,14 @@ class Booking(Base):
     damage_status: Mapped[str] = mapped_column(String(12), default="NENHUM")
     damage_amount_cents: Mapped[int] = mapped_column(BigInteger, default=0)
     dispute_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Cobrança lançada só pelo locador (não comparecimento, diárias extras): o cliente pode contestar
+    # até charge_contest_until; o repasse dessa locação espera o prazo ou a decisão.
+    charge_contest_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    charge_contest: Mapped[str | None] = mapped_column(String(12), nullable=True)  # ABERTA|MANTIDA|REVERTIDA|ENCERRADA
+    charge_contest_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    unused_days: Mapped[int] = mapped_column(Integer, default=0)  # devolução antecipada
+    unused_refund_cents: Mapped[int] = mapped_column(BigInteger, default=0)
+    owner_penalty_cents: Mapped[int] = mapped_column(BigInteger, default=0)  # locador cancelou locação paga
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
     equipment: Mapped[Equipment] = relationship()

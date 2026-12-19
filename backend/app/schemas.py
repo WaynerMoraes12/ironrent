@@ -194,6 +194,12 @@ class BookingOut(BaseModel):
     damage_status: str
     damage_amount_cents: int
     dispute_reason: str | None
+    charge_contest_until: datetime | None = None
+    charge_contest: str | None = None
+    charge_contest_reason: str | None = None
+    unused_days: int = 0
+    unused_refund_cents: int = 0
+    owner_penalty_cents: int = 0
     damage_items: list[DamageItemOut]
     created_at: datetime
 
@@ -221,6 +227,11 @@ class ReasonIn(BaseModel):
 class ResolveItemIn(BaseModel):
     unit_index: int = Field(ge=0)
     pct_bps: int = Field(ge=0, le=10_000)
+
+
+class ResolveChargeIn(BaseModel):
+    uphold: bool  # True = mantém a cobrança do locador; False = reverte
+    returned_date: date | None = None  # diárias extras revertidas: a data em que a máquina voltou
 
 
 class ResolveIn(BaseModel):

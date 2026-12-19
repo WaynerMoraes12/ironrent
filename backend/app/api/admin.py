@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..deps import get_db, require_admin
@@ -98,19 +98,36 @@ from datetime import datetime  # noqa: E402
 from ..deps import get_now  # noqa: E402
 from ..models import Booking  # noqa: E402
 from ..presenters import booking_out  # noqa: E402
-from ..schemas import BookingOut, ResolveIn  # noqa: E402
+from ..schemas import BookingOut, ResolveChargeIn, ResolveIn  # noqa: E402
 from ..services import booking as booking_svc  # noqa: E402
 
 
 @router.get("/disputes", response_model=list[BookingOut])
 def disputes(_: User = Depends(require_admin), db: Session = Depends(get_db)):
-    rows = db.scalars(select(Booking).where(Booking.status == "EM_DISPUTA").order_by(Booking.returned_at, Booking.id))
+    rows = db.scalars(
+        select(Booking)
+        .where(or_(Booking.status == "EM_DISPUTA", Booking.charge_contest == "ABERTA"))
+        .order_by(Booking.returned_at, Booking.id)
+    )
     return [booking_out(b) for b in rows]
 
 
 @router.post("/bookings/{booking_id}/resolve", response_model=BookingOut)
-def resolve(booking_id: int, data: ResolveIn, _: User = Depends(require_admin), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+def resolve(booking_id: int, data: ResolveIn, admin: User = Depends(require_admin), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    return booking_out(booking_svc.resolve_dispute(db, _booking(db, booking_id), admin, data.items, data.returned_date, now))
+
+
+@router.post("/bookings/{booking_id}/resolve-charge", response_model=BookingOut)
+def resolve_charge(
+    booking_id: int, data: ResolveChargeIn, admin: User = Depends(require_admin), db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+):
+    b = _booking(db, booking_id)
+    return booking_out(booking_svc.resolve_charge(db, b, admin, data.uphold, data.returned_date, now))
+
+
+def _booking(db: Session, booking_id: int) -> Booking:
     b = db.get(Booking, booking_id)
     if b is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Locação não encontrada.")
-    return booking_out(booking_svc.resolve_dispute(db, b, data.items, data.returned_date, now))
+    return b

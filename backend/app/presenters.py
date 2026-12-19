@@ -97,6 +97,12 @@ def booking_out(b: Booking) -> BookingOut:
         damage_status=b.damage_status,
         damage_amount_cents=b.damage_amount_cents,
         dispute_reason=b.dispute_reason,
+        charge_contest_until=b.charge_contest_until,
+        charge_contest=b.charge_contest,
+        charge_contest_reason=b.charge_contest_reason,
+        unused_days=b.unused_days,
+        unused_refund_cents=b.unused_refund_cents,
+        owner_penalty_cents=b.owner_penalty_cents,
         damage_items=[
             DamageItemOut(
                 unit_index=d.unit_index, pct_bps=d.pct_bps, description=d.description,

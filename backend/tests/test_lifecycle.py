@@ -86,11 +86,12 @@ def test_damage_validation(client, clock, owner, customer, eq):
 
 def test_damage_two_units_amount(client, clock, owner, customer, eq):
     b = started(client, clock, owner, customer, eq, units=2)
+    clock.set("2027-03-12T18:00:00")  # devolve no último dia (sem reembolso de dias não usados)
     items = [
         {"unit_index": 0, "pct_bps": 2500, "description": "Braço amassado"},
         {"unit_index": 1, "pct_bps": 1000, "description": "Vidro trincado"},
     ]
-    r = post(client, owner, f"/bookings/{b['id']}/return", json={"items": items, "returned_date": "2027-03-10"})
+    r = post(client, owner, f"/bookings/{b['id']}/return", json={"items": items, "returned_date": "2027-03-12"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "DEVOLVIDA"
@@ -102,6 +103,7 @@ def test_damage_two_units_amount(client, clock, owner, customer, eq):
 
 def test_accept_damage_ledger(client, db, clock, owner, customer, eq):
     b = started(client, clock, owner, customer, eq)
+    clock.set("2027-03-12T18:00:00")  # devolve no último dia (sem reembolso de dias não usados)
     post(client, owner, f"/bookings/{b['id']}/return", json={"items": [{"unit_index": 0, "pct_bps": 500, "description": "Risco"}]})
     assert post(client, owner, f"/bookings/{b['id']}/damage/accept").status_code == 403
     r = post(client, customer, f"/bookings/{b['id']}/damage/accept")
@@ -118,6 +120,7 @@ def test_accept_damage_ledger(client, db, clock, owner, customer, eq):
 
 def test_contest_and_admin_resolves(client, clock, owner, customer, admin, eq):
     b = started(client, clock, owner, customer, eq)
+    clock.set("2027-03-12T18:00:00")  # devolve no último dia (sem reembolso de dias não usados)
     post(client, owner, f"/bookings/{b['id']}/return", json={"items": [{"unit_index": 0, "pct_bps": 4000, "description": "Motor"}]})
     r = post(client, customer, f"/bookings/{b['id']}/damage/contest", json={"reason": "O motor já tinha esse problema"})
     assert r.json()["status"] == "EM_DISPUTA"
@@ -141,6 +144,9 @@ def test_late_return_charges_extra_days(client, db, clock, owner, customer, eq):
     assert body["extra_days"] == 2
     assert body["extra_subtotal_cents"] == 200_000
     extra_fee = (200_000 * 1850 + 5000) // 10000
+    # o cliente tem 72 h para contestar as diárias extras; até lá o repasse fica retido
+    assert balance(client, owner) == {"pending_cents": b["payout_cents"] + 200_000 - extra_fee, "available_cents": 0}
+    clock.set("2027-03-17T16:00:00")
     assert balance(client, owner)["available_cents"] == b["payout_cents"] + 200_000 - extra_fee
     assert ledger_sum(db, b["id"]) == 0
 
@@ -169,6 +175,8 @@ def test_no_show(client, db, clock, owner, customer, eq):
     refund = db.scalar(select(func.sum(models.LedgerEntry.amount_cents)).where(
         models.LedgerEntry.booking_id == b["id"], models.LedgerEntry.kind == "REFUND"))
     assert refund == b["subtotal_cents"] - first_day
+    assert balance(client, owner) == {"pending_cents": first_day - first_fee, "available_cents": 0}  # prazo de contestação
+    clock.set("2027-03-14T05:00:00")
     assert balance(client, owner) == {"pending_cents": 0, "available_cents": first_day - first_fee}
     assert ledger_sum(db, b["id"]) == 0
 
@@ -212,6 +220,7 @@ class _DecliningProvider:
 
 def test_declined_damage_charge_keeps_state(client, db, clock, owner, customer, eq, monkeypatch):
     b = started(client, clock, owner, customer, eq)
+    clock.set("2027-03-12T18:00:00")  # devolve no último dia (sem reembolso de dias não usados)
     post(client, owner, f"/bookings/{b['id']}/return", json={"items": [{"unit_index": 0, "pct_bps": 500, "description": "Risco"}]})
     import app.services.booking as svc
 

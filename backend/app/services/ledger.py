@@ -50,14 +50,24 @@ def balance(db: Session, user_id: int) -> dict:
 
     return {
         "pending_cents": total(LedgerEntry.kind == "PAYOUT", LedgerEntry.available.is_(False)),
-        "available_cents": total(LedgerEntry.kind.in_(("PAYOUT", "DAMAGE_CREDIT")), LedgerEntry.available.is_(True)),
+        "available_cents": total(
+            LedgerEntry.kind.in_(("PAYOUT", "DAMAGE_CREDIT", "OWNER_PENALTY")), LedgerEntry.available.is_(True)
+        ),
     }
 
 
 
-def record_partial_refund(db: Session, booking: Booking, kept_subtotal: int, kept_fee: int, kept_payout: int, owner_id: int) -> None:
-    """Reembolsa tudo menos `kept_subtotal`; a parte retida é dividida e o repasse dela fica disponível."""
+def record_owner_penalty(db: Session, booking: Booking, amount: int, owner_id: int) -> None:
+    """Locador que cancela locação paga: a multa sai do saldo dele e vai para o cliente."""
+    _add(db, booking, owner_id, "OWNER_PENALTY", -amount)
+    _add(db, booking, booking.customer_id, "COMPENSATION", amount)
+
+
+def record_partial_refund(
+    db: Session, booking: Booking, kept_subtotal: int, kept_fee: int, kept_payout: int, owner_id: int, kept_available: bool = False
+) -> None:
+    """Reembolsa tudo menos `kept_subtotal`; a parte retida é dividida e o repasse dela espera o prazo de contestação."""
     _add(db, booking, booking.customer_id, "REFUND", booking.subtotal_cents - kept_subtotal)
     _add(db, booking, None, "FEE", -(booking.fee_cents - kept_fee))
     _add(db, booking, owner_id, "PAYOUT", -booking.payout_cents, available=False)
-    _add(db, booking, owner_id, "PAYOUT", kept_payout, available=True)
+    _add(db, booking, owner_id, "PAYOUT", kept_payout, available=kept_available)

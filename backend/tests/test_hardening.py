@@ -54,7 +54,7 @@ def test_stale_dispute_resolution_does_not_charge_again(client, db, clock, owner
     counting = _CountingProvider()
     monkeypatch.setattr(svc, "get_provider", lambda: counting)
     with pytest.raises(HTTPException) as exc:
-        svc.resolve_dispute(db, stale, [], date(2027, 3, 14), clock.now)
+        svc.resolve_dispute(db, stale, db.get(models.User, admin["_id"]), [], date(2027, 3, 14), clock.now)
     assert exc.value.status_code == 409
     assert counting.charges == 0
 

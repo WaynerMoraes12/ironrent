@@ -1,0 +1,157 @@
+"""Cobranças que o locador lança sozinho (não comparecimento, diárias extras) podem ser contestadas
+pelo cliente; multa do locador que cancela; reembolso de dias não usados."""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import func, select
+
+from app import engine, models
+from app.config import settings
+
+from .booking_helpers import balance, paid_booking
+from .conftest import auth
+from .helpers import approved_equipment
+
+RATE = 100_000  # diária R$ 1.000
+FEE_BPS = 1850  # MEDIO
+
+
+@pytest.fixture
+def eq(client, owner, admin):
+    return approved_equipment(client, owner, admin, units=2, declared_value_cents=20_000_000, daily_rate_cents=RATE)
+
+
+def post(client, user, url, **kw):
+    return client.post(url, headers=auth(user), **kw)
+
+
+def refunded(db, booking_id):
+    return db.scalar(select(func.coalesce(func.sum(models.LedgerEntry.amount_cents), 0)).where(
+        models.LedgerEntry.booking_id == booking_id, models.LedgerEntry.kind == "REFUND"))
+
+
+def ledger_sum(db, booking_id):
+    return db.scalar(select(func.sum(models.LedgerEntry.amount_cents)).where(models.LedgerEntry.booking_id == booking_id))
+
+
+def no_show(client, clock, owner, customer, eq):
+    b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    clock.set("2027-03-11T12:00:00")
+    r = post(client, owner, f"/bookings/{b['id']}/no-show")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def late_return(client, clock, owner, customer, eq):
+    b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    clock.set("2027-03-10T12:00:00")
+    post(client, owner, f"/bookings/{b['id']}/start")
+    clock.set("2027-03-14T15:00:00")
+    r = post(client, owner, f"/bookings/{b['id']}/return", json={"items": [], "returned_date": "2027-03-14"})
+    assert r.status_code == 200 and r.json()["extra_days"] == 2, r.text
+    return r.json()
+
+
+FIRST_DAY_PAYOUT = engine.quote(RATE, 1, 1, FEE_BPS)[2]
+
+
+def test_no_show_payout_waits_for_the_contest_window(client, clock, owner, customer, eq):
+    b = no_show(client, clock, owner, customer, eq)
+    assert b["charge_contest_until"] is not None
+    assert balance(client, owner) == {"pending_cents": FIRST_DAY_PAYOUT, "available_cents": 0}
+    clock.set("2027-03-14T13:00:00")  # passou o prazo de 72 h sem contestação
+    assert balance(client, owner) == {"pending_cents": 0, "available_cents": FIRST_DAY_PAYOUT}
+    r = post(client, customer, f"/bookings/{b['id']}/contest-charge", json={"reason": "Eu fui buscar"})
+    assert r.status_code == 409
+
+
+def test_customer_contests_no_show_and_admin_reverts_it(client, db, clock, owner, customer, admin, eq):
+    b = no_show(client, clock, owner, customer, eq)
+    r = post(client, customer, f"/bookings/{b['id']}/contest-charge", json={"reason": "Fui às 8h e o pátio estava fechado"})
+    assert r.status_code == 200 and r.json()["charge_contest"] == "ABERTA", r.text
+    assert post(client, owner, f"/bookings/{b['id']}/contest-charge", json={"reason": "xxx"}).status_code == 403
+    assert b["id"] in [d["id"] for d in client.get("/admin/disputes", headers=auth(admin)).json()]
+    r = post(client, admin, f"/admin/bookings/{b['id']}/resolve-charge", json={"uphold": False})
+    assert r.status_code == 200, r.text
+    assert r.json()["charge_contest"] == "REVERTIDA"
+    assert refunded(db, b["id"]) == b["subtotal_cents"]  # cliente recebe tudo de volta
+    assert balance(client, owner) == {"pending_cents": 0, "available_cents": 0}
+    assert ledger_sum(db, b["id"]) == 0
+
+
+def test_admin_upholds_no_show(client, clock, owner, customer, admin, eq):
+    b = no_show(client, clock, owner, customer, eq)
+    post(client, customer, f"/bookings/{b['id']}/contest-charge", json={"reason": "Atrasei, mas fui"})
+    r = post(client, admin, f"/admin/bookings/{b['id']}/resolve-charge", json={"uphold": True})
+    assert r.json()["charge_contest"] == "MANTIDA"
+    assert balance(client, owner) == {"pending_cents": 0, "available_cents": FIRST_DAY_PAYOUT}
+
+
+def test_customer_contests_extra_days_and_admin_corrects_the_date(client, db, clock, owner, customer, admin, eq):
+    b = late_return(client, clock, owner, customer, eq)
+    assert balance(client, owner)["pending_cents"] > 0  # diárias extras e repasse aguardam o prazo
+    r = post(client, customer, f"/bookings/{b['id']}/contest-charge", json={"reason": "Devolvi no dia 12, tenho o recibo"})
+    assert r.status_code == 200, r.text
+    assert post(client, admin, f"/admin/bookings/{b['id']}/resolve-charge", json={"uphold": False}).status_code == 422
+    r = post(client, admin, f"/admin/bookings/{b['id']}/resolve-charge", json={"uphold": False, "returned_date": "2027-03-12"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["extra_days"] == 0 and body["returned_date"] == "2027-03-12"
+    assert balance(client, owner) == {"pending_cents": 0, "available_cents": b["payout_cents"]}
+    assert ledger_sum(db, b["id"]) == 0
+
+
+def test_admin_who_takes_part_cannot_decide(client, clock, owner, make_user, eq):
+    admin_customer = make_user("Admin que alugou", admin=True)
+    other_admin = make_user("Outra admin", admin=True)
+    b = no_show(client, clock, owner, admin_customer, eq)
+    post(client, admin_customer, f"/bookings/{b['id']}/contest-charge", json={"reason": "Fui buscar"})
+    r = post(client, admin_customer, f"/admin/bookings/{b['id']}/resolve-charge", json={"uphold": False})
+    assert r.status_code == 403
+    assert post(client, other_admin, f"/admin/bookings/{b['id']}/resolve-charge", json={"uphold": False}).status_code == 200
+
+
+def test_admin_who_takes_part_cannot_decide_damage_dispute(client, clock, owner, make_user, eq):
+    admin_customer = make_user("Admin que alugou", admin=True)
+    b = paid_booking(client, admin_customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    clock.set("2027-03-10T12:00:00")
+    post(client, owner, f"/bookings/{b['id']}/start")
+    post(client, owner, f"/bookings/{b['id']}/return", json={"items": [{"unit_index": 0, "pct_bps": 1000, "description": "Risco"}]})
+    post(client, admin_customer, f"/bookings/{b['id']}/damage/contest", json={"reason": "Já estava riscado"})
+    r = post(client, admin_customer, f"/admin/bookings/{b['id']}/resolve", json={"items": []})
+    assert r.status_code == 403
+
+
+def test_owner_who_cancels_a_paid_booking_pays_a_penalty(client, db, owner, customer, eq):
+    b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    r = post(client, owner, f"/bookings/{b['id']}/cancel")
+    assert r.status_code == 200, r.text
+    penalty = (b["subtotal_cents"] * settings.owner_cancel_penalty_bps + 5000) // 10000
+    assert r.json()["owner_penalty_cents"] == penalty
+    assert refunded(db, b["id"]) == b["subtotal_cents"]
+    assert balance(client, owner)["available_cents"] == -penalty
+    assert ledger_sum(db, b["id"]) == 0
+
+
+def test_owner_cancelling_an_unpaid_hold_pays_nothing(client, owner, customer, eq):
+    from .booking_helpers import book
+
+    b = book(client, customer, eq["id"]).json()
+    r = post(client, owner, f"/bookings/{b['id']}/cancel")
+    assert r.json()["owner_penalty_cents"] == 0
+
+
+def test_early_return_refunds_unused_days(client, db, clock, owner, customer, eq):
+    b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    clock.set("2027-03-10T12:00:00")
+    post(client, owner, f"/bookings/{b['id']}/start")
+    clock.set("2027-03-11T18:00:00")
+    r = post(client, owner, f"/bookings/{b['id']}/return", json={"items": [], "returned_date": "2027-03-11"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    sub, _fee, payout = engine.quote(RATE, 1, 1, FEE_BPS)
+    assert body["unused_days"] == 1 and body["unused_refund_cents"] == sub
+    assert refunded(db, b["id"]) == sub
+    assert balance(client, owner) == {"pending_cents": 0, "available_cents": b["payout_cents"] - payout}
+    assert ledger_sum(db, b["id"]) == 0

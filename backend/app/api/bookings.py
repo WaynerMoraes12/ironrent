@@ -31,6 +31,7 @@ def create_booking(data: BookingIn, user: User = Depends(current_user), db: Sess
 @router.get("/bookings/mine", response_model=list[BookingOut])
 def my_bookings(user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
     availability.expire_stale(db, now)
+    svc.settle_contest_windows(db, now)
     rows = db.scalars(select(Booking).where(Booking.customer_id == user.id).order_by(Booking.created_at.desc()))
     return [booking_out(b) for b in rows]
 
@@ -38,6 +39,7 @@ def my_bookings(user: User = Depends(current_user), db: Session = Depends(get_db
 @router.get("/bookings/received", response_model=list[BookingOut])
 def received_bookings(user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
     availability.expire_stale(db, now)
+    svc.settle_contest_windows(db, now)
     rows = db.scalars(
         select(Booking).join(Equipment).where(Equipment.owner_id == user.id).order_by(Booking.start_date, Booking.id)
     )
@@ -47,6 +49,7 @@ def received_bookings(user: User = Depends(current_user), db: Session = Depends(
 @router.get("/bookings/{booking_id}", response_model=BookingOut)
 def get_booking(booking_id: int, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
     availability.expire_stale(db, now)
+    svc.settle_contest_windows(db, now)
     return booking_out(svc.get_visible(db, booking_id, user))
 
 
@@ -63,7 +66,8 @@ def cancel_booking(booking_id: int, user: User = Depends(current_user), db: Sess
 
 
 @router.get("/me/balance", response_model=BalanceOut)
-def my_balance(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def my_balance(user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    svc.settle_contest_windows(db, now)
     return ledger.balance(db, user.id)
 
 
@@ -131,8 +135,8 @@ def damage_photo(
 
 
 @router.post("/bookings/{booking_id}/damage/accept", response_model=BookingOut)
-def accept_damage(booking_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return booking_out(svc.accept_damage(db, svc.get_visible(db, booking_id, user), user))
+def accept_damage(booking_id: int, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    return booking_out(svc.accept_damage(db, svc.get_visible(db, booking_id, user), user, now))
 
 
 @router.post("/bookings/{booking_id}/damage/contest", response_model=BookingOut)
@@ -145,3 +149,11 @@ def report_return(
     booking_id: int, data: ReasonIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)
 ):
     return booking_out(svc.report_return(db, svc.get_visible(db, booking_id, user), user, data.reason, now))
+
+
+@router.post("/bookings/{booking_id}/contest-charge", response_model=BookingOut)
+def contest_charge(
+    booking_id: int, data: ReasonIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)
+):
+    """Cliente contesta não comparecimento ou diárias extras lançados pelo locador (dentro do prazo)."""
+    return booking_out(svc.contest_charge(db, svc.get_visible(db, booking_id, user), user, data.reason, now))

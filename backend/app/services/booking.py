@@ -160,6 +160,12 @@ def cancel(db: Session, b: Booking, user: User, now: datetime) -> Booking:
     if was_paid:
         get_provider().refund(b.payment_id or "", b.subtotal_cents)
         ledger.record_refund(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
+        if who == "LOCADOR":  # o cliente se programou: o locador que desiste paga multa a ele
+            penalty = (b.subtotal_cents * settings.owner_cancel_penalty_bps + 5000) // 10000
+            if penalty:
+                b.owner_penalty_cents = penalty
+                get_provider().payout(b.customer_id, penalty)
+                ledger.record_owner_penalty(db, b, penalty, b.equipment.owner_id)
     db.commit()
     return b
 
@@ -209,8 +215,11 @@ def no_show(db: Session, b: Booking, user: User, now: datetime) -> Booking:
             status.HTTP_409_CONFLICT,
             f"Aguarde {settings.no_show_grace_hours} h a partir do início da locação para registrar o não comparecimento.",
         )
-    transition(db, b, ("PAGA",), "CANCELADA", cancelled_by="NO_SHOW")
-    # O cliente perde a primeira diária; ela é dividida normalmente e o repasse fica disponível.
+    transition(
+        db, b, ("PAGA",), "CANCELADA", cancelled_by="NO_SHOW",
+        charge_contest_until=now + timedelta(hours=settings.charge_contest_hours),
+    )
+    # O cliente perde a primeira diária; o repasse dela espera o prazo de contestação.
     first_sub, first_fee, first_payout = engine.quote(b.daily_rate_cents, 1, b.units, b.fee_bps)
     owner_id = b.equipment.owner_id
     get_provider().refund(b.payment_id or "", b.subtotal_cents - first_sub)
@@ -226,8 +235,12 @@ def _check_return_date(b: Booking, returned: date, now: datetime) -> None:
         raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "A data de devolução não pode estar no futuro.")
 
 
-def _apply_return(db: Session, b: Booking, returned: date, now: datetime) -> None:
-    """Registra a data de devolução e cobra diárias extras, se houver. Chamar depois da transição de status."""
+def _apply_return(db: Session, b: Booking, returned: date, now: datetime, contestable: bool = True) -> None:
+    """Registra a data de devolução: cobra diárias extras ou devolve as não usadas. Chamar depois da transição.
+
+    contestable: data informada pelo locador (o cliente pode contestar as diárias extras); a decidida
+    pelo admin numa disputa não abre novo prazo.
+    """
     _check_return_date(b, returned, now)
     b.returned_date = returned
     b.returned_at = now
@@ -238,15 +251,54 @@ def _apply_return(db: Session, b: Booking, returned: date, now: datetime) -> Non
         b.extra_subtotal_cents = sub
         _charge_or_fail(db, sub)
         ledger.record_rental_charge(db, b, sub, fee, payout, b.equipment.owner_id)
+        if contestable:
+            b.charge_contest_until = now + timedelta(hours=settings.charge_contest_hours)
+    unused = max(0, (b.end_date - returned).days)
+    if unused and settings.refund_unused_days:
+        _refund_days(db, b, unused)
+        b.unused_days += unused
+        b.unused_refund_cents += engine.quote(b.daily_rate_cents, unused, b.units, b.fee_bps)[0]
 
 
-def _conclude(db: Session, b: Booking, damage_cents: int, damage_status: str) -> None:
+def _refund_days(db: Session, b: Booking, days: int) -> None:
+    sub, fee, payout = engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps)
+    get_provider().refund(b.payment_id or "", sub)
+    ledger.record_refund(db, b, sub, fee, payout, b.equipment.owner_id)
+
+
+def _payouts_settled(b: Booking, now: datetime) -> bool:
+    """Repasse liberável: sem contestação aberta e sem prazo de contestação correndo."""
+    if b.charge_contest == "ABERTA":
+        return False
+    return not (b.charge_contest is None and b.charge_contest_until is not None and now <= b.charge_contest_until)
+
+
+def _release_if_settled(db: Session, b: Booking, now: datetime) -> None:
+    if b.status in ("CONCLUIDA", "CANCELADA") and _payouts_settled(b, now):
+        ledger.release_payouts(db, b)
+
+
+def settle_contest_windows(db: Session, now: datetime) -> None:
+    """Prazos de contestação vencidos sem contestação: encerra e libera o repasse."""
+    rows = db.scalars(
+        select(Booking).where(
+            Booking.charge_contest.is_(None), Booking.charge_contest_until.is_not(None), Booking.charge_contest_until < now
+        )
+    ).all()
+    for b in rows:
+        b.charge_contest = "ENCERRADA"
+        _release_if_settled(db, b, now)
+    if rows:
+        db.commit()
+
+
+def _conclude(db: Session, b: Booking, damage_cents: int, damage_status: str, now: datetime) -> None:
     if damage_cents:
         _charge_or_fail(db, damage_cents)
         ledger.record_damage(db, b, damage_cents, b.equipment.owner_id)
     b.damage_amount_cents = damage_cents
     b.damage_status = damage_status
-    ledger.release_payouts(db, b)
+    _release_if_settled(db, b, now)
 
 
 def register_return(db: Session, b: Booking, user: User, items: list, returned_date: date | None, now: datetime) -> Booking:
@@ -261,7 +313,7 @@ def register_return(db: Session, b: Booking, user: User, items: list, returned_d
     _apply_return(db, b, returned, now)
     damage_svc.replace_items(b, items)
     if amount == 0:
-        _conclude(db, b, 0, "NENHUM")
+        _conclude(db, b, 0, "NENHUM", now)
     else:
         b.damage_status = "PENDENTE"
         b.damage_amount_cents = amount
@@ -269,12 +321,12 @@ def register_return(db: Session, b: Booking, user: User, items: list, returned_d
     return b
 
 
-def accept_damage(db: Session, b: Booking, user: User) -> Booking:
+def accept_damage(db: Session, b: Booking, user: User, now: datetime) -> Booking:
     _require_customer(b, user)
     if b.status != "DEVOLVIDA" or b.damage_status != "PENDENTE":
         raise _fail(status.HTTP_409_CONFLICT, "Não há laudo de dano aguardando sua resposta.")
     transition(db, b, ("DEVOLVIDA",), "CONCLUIDA")
-    _conclude(db, b, b.damage_amount_cents, "ACEITO")
+    _conclude(db, b, b.damage_amount_cents, "ACEITO", now)
     db.commit()
     return b
 
@@ -297,7 +349,13 @@ def report_return(db: Session, b: Booking, user: User, reason: str, now: datetim
     return b
 
 
-def resolve_dispute(db: Session, b: Booking, items: list, returned_date: date | None, now: datetime) -> Booking:
+def require_neutral_admin(b: Booking, admin: User) -> None:
+    if admin.id in (b.customer_id, b.equipment.owner_id):
+        raise _fail(status.HTTP_403_FORBIDDEN, "Você participa desta locação; outra pessoa da administração precisa decidir.")
+
+
+def resolve_dispute(db: Session, b: Booking, admin: User, items: list, returned_date: date | None, now: datetime) -> Booking:
+    require_neutral_admin(b, admin)
     if b.status != "EM_DISPUTA":
         raise _fail(status.HTTP_409_CONFLICT, "Esta locação não está em disputa.")
     damage_svc.validate_items(b, items)
@@ -310,8 +368,82 @@ def resolve_dispute(db: Session, b: Booking, items: list, returned_date: date | 
     # A transição atômica vem antes de qualquer cobrança: decisão repetida ou concorrente não cobra de novo.
     transition(db, b, ("EM_DISPUTA",), "CONCLUIDA")
     if needs_return:
-        _apply_return(db, b, returned_date, now)
+        _apply_return(db, b, returned_date, now, contestable=False)
     damage_svc.replace_items(b, items)
-    _conclude(db, b, amount, "DECIDIDO" if amount or b.damage_status == "CONTESTADO" else "NENHUM")
+    _conclude(db, b, amount, "DECIDIDO" if amount or b.damage_status == "CONTESTADO" else "NENHUM", now)
     db.commit()
     return b
+
+
+# ---------- Contestação de cobranças lançadas pelo locador ----------
+
+
+def contest_charge(db: Session, b: Booking, user: User, reason: str, now: datetime) -> Booking:
+    _require_customer(b, user)
+    settle_contest_windows(db, now)
+    db.refresh(b)
+    if b.charge_contest_until is None:
+        raise _fail(status.HTTP_409_CONFLICT, "Não há cobrança do locador para contestar nesta locação.")
+    if b.charge_contest is not None or now > b.charge_contest_until:
+        raise _fail(status.HTTP_409_CONFLICT, "O prazo para contestar esta cobrança terminou ou ela já foi contestada.")
+    result = db.execute(
+        update(Booking)
+        .where(Booking.id == b.id, Booking.charge_contest.is_(None))
+        .values(charge_contest="ABERTA", charge_contest_reason=reason.strip())
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise _fail(status.HTTP_409_CONFLICT, "Esta cobrança já foi contestada.")
+    db.commit()
+    db.refresh(b)
+    return b
+
+
+def resolve_charge(db: Session, b: Booking, admin: User, uphold: bool, returned_date: date | None, now: datetime) -> Booking:
+    require_neutral_admin(b, admin)
+    if b.charge_contest != "ABERTA":
+        raise _fail(status.HTTP_409_CONFLICT, "Não há contestação de cobrança aberta nesta locação.")
+    no_show = b.cancelled_by == "NO_SHOW"
+    if not uphold and not no_show:
+        if returned_date is None or not (b.start_date <= returned_date < (b.returned_date or b.start_date)):
+            raise _fail(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Para reverter as diárias extras, informe a data real da devolução (antes da registrada pelo locador).",
+            )
+    # Atômico: decisão repetida ou concorrente não reembolsa duas vezes.
+    result = db.execute(
+        update(Booking)
+        .where(Booking.id == b.id, Booking.charge_contest == "ABERTA")
+        .values(charge_contest="MANTIDA" if uphold else "REVERTIDA")
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise _fail(status.HTTP_409_CONFLICT, "Esta contestação já foi decidida.")
+    db.refresh(b)
+    if not uphold:
+        if no_show:  # o cliente compareceu: devolve a primeira diária retida
+            _refund_days(db, b, 1)
+        else:
+            _correct_return_date(db, b, returned_date)  # type: ignore[arg-type]
+    _release_if_settled(db, b, now)
+    db.commit()
+    return b
+
+
+def _correct_return_date(db: Session, b: Booking, returned: date) -> None:
+    """Data de devolução corrigida para antes: devolve as diárias extras e, se for o caso, as não usadas."""
+    new_extra = max(0, (returned - b.end_date).days)
+    if b.extra_days > new_extra:
+        days = b.extra_days - new_extra
+        _refund_days(db, b, days)
+        b.extra_subtotal_cents -= engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps)[0]
+        b.extra_days = new_extra
+    new_unused = max(0, (b.end_date - returned).days)
+    if settings.refund_unused_days and new_unused > b.unused_days:
+        days = new_unused - b.unused_days
+        _refund_days(db, b, days)
+        b.unused_days = new_unused
+        b.unused_refund_cents += engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps)[0]
+    b.returned_date = returned
