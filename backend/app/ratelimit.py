@@ -1,7 +1,8 @@
-"""Limite de requisições em memória (janela deslizante), por IP ou por usuário.
+"""Limite de requisições com janela deslizante, por IP ou por usuário.
 
-Vale por processo: com vários processos, cada um conta o seu. Para isso basta um
-proxy (nginx limit_req) na frente; aqui o objetivo é barrar abuso óbvio.
+As tentativas ficam no banco (tabela rate_hits), então o limite vale entre várias instâncias
+da API. No Postgres, uma trava consultiva por chave impede que duas instâncias contem ao mesmo
+tempo; no SQLite há um só processo escrevendo e uma trava de processo basta.
 
 Atrás de proxy, o IP do cliente vem de X-Forwarded-For apenas quando o proxy é confiável
 (uvicorn --forwarded-allow-ips, ver Dockerfile); senão todos dividiriam o IP do proxy.
@@ -12,73 +13,65 @@ from __future__ import annotations
 import hashlib
 import math
 import threading
-import time
-from collections import deque
-from collections.abc import Callable
+from datetime import datetime, timedelta
 
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.orm import Session
 
 from .config import settings
-from .deps import current_user
-from .models import User
+from .db import utcnow
+from .deps import current_user, get_db
+from .models import RateHit, User
 
-
-class RateLimiter:
-    def __init__(self, clock: Callable[[], float] = time.monotonic, sweep_every: int = 1000) -> None:
-        self._hits: dict[str, tuple[float, deque[float]]] = {}  # chave → (janela, horários)
-        self._lock = threading.Lock()
-        self._clock = clock
-        self._sweep_every = sweep_every
-        self._calls = 0
-
-    def hit(self, key: str, limit: int, window_s: float) -> float:
-        """Registra uma tentativa. Devolve 0 se permitida, senão os segundos até liberar."""
-        now = self._clock()
-        with self._lock:
-            self._calls += 1
-            if self._calls % self._sweep_every == 0:
-                self._sweep(now)
-            _, q = self._hits.setdefault(key, (window_s, deque()))
-            while q and q[0] <= now - window_s:
-                q.popleft()
-            if len(q) >= limit:
-                return q[0] + window_s - now
-            q.append(now)
-            return 0.0
-
-    def _sweep(self, now: float) -> None:
-        """Esquece chaves sem tentativa dentro da janela (a memória não cresce com chaves novas)."""
-        stale = [k for k, (window, q) in self._hits.items() if not q or q[-1] <= now - window]
-        for k in stale:
-            del self._hits[k]
-
-    def size(self) -> int:
-        return len(self._hits)
-
-    def keys(self) -> list[str]:
-        with self._lock:
-            return list(self._hits)
-
-    def reset(self) -> None:
-        with self._lock:
-            self._hits.clear()
+_LOCAL = threading.Lock()
+_NAMESPACE = 0x1A1
 
 
 def hashed(value: str) -> str:
-    """Chave curta e sem o texto digitado (e-mail) guardado em memória."""
+    """Chave curta e sem o texto original (IP, e-mail) guardado."""
     return hashlib.sha256(value.encode()).hexdigest()[:24]
 
 
-limiter = RateLimiter()
+def hit(db: Session, key: str, limit: int, window_s: float, now: datetime | None = None) -> float:
+    """Registra uma tentativa. Devolve 0 se permitida, senão os segundos até liberar."""
+    now = now or utcnow()
+    h = hashed(key)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:ns, hashtext(:k))"), {"ns": _NAMESPACE, "k": h})
+        return _count(db, h, limit, window_s, now)
+    with _LOCAL:
+        return _count(db, h, limit, window_s, now)
+
+
+def _count(db: Session, h: str, limit: int, window_s: float, now: datetime) -> float:
+    try:
+        since = now - timedelta(seconds=window_s)
+        n, oldest = db.execute(
+            select(func.count(RateHit.id), func.min(RateHit.at)).where(RateHit.key == h, RateHit.at > since)
+        ).one()
+        if n >= limit:
+            return max(0.001, (oldest + timedelta(seconds=window_s) - now).total_seconds())
+        db.add(RateHit(key=h, at=now, expires_at=now + timedelta(seconds=window_s)))
+        return 0.0
+    finally:
+        db.commit()  # grava a tentativa e solta a trava antes da requisição seguir
+
+
+def sweep(db: Session, now: datetime) -> int:
+    """Apaga tentativas cuja janela já passou (chamado pela tarefa periódica)."""
+    n = db.execute(delete(RateHit).where(RateHit.expires_at <= now)).rowcount
+    db.commit()
+    return n
 
 
 def client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-def check(name: str, who: str) -> None:
+def check(db: Session, name: str, who: str) -> None:
     limit, window = settings.rate_limits[name]
-    wait = limiter.hit(f"{name}:{who}", limit, window)
+    wait = hit(db, f"{name}:{who}", limit, window)
     if wait:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -88,16 +81,16 @@ def check(name: str, who: str) -> None:
 
 
 def by_ip(name: str):
-    def dep(request: Request) -> None:
+    def dep(request: Request, db: Session = Depends(get_db)) -> None:
         ip = client_ip(request)
         if ip:  # sem IP conhecido não há chave própria; nunca usar uma chave compartilhada
-            check(name, ip)
+            check(db, name, ip)
 
     return dep
 
 
 def by_user(name: str):
-    def dep(user: User = Depends(current_user)) -> None:
-        check(name, str(user.id))
+    def dep(user: User = Depends(current_user), db: Session = Depends(get_db)) -> None:
+        check(db, name, str(user.id))
 
     return dep

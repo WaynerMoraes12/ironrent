@@ -10,10 +10,11 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
 BASELINE = "0001"
+_LOCK = 0x1A0_0001  # trava consultiva das migrações (várias instâncias sobem juntas)
 
 
 def _config(connection) -> Config:
@@ -25,6 +26,8 @@ def _config(connection) -> Config:
 
 def upgrade(engine: Engine) -> None:
     with engine.begin() as conn:
+        if conn.dialect.name == "postgresql":  # só uma instância migra; as outras esperam e acham tudo pronto
+            conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK})
         tables = set(inspect(conn).get_table_names())
         cfg = _config(conn)
         if "users" in tables and "alembic_version" not in tables:

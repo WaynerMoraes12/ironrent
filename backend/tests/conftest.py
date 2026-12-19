@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import itertools
+import os
 from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -41,22 +42,39 @@ def outbox(monkeypatch):
     return mailer.outbox
 
 
-@pytest.fixture(autouse=True)
-def fresh_rate_limits():
-    from app.ratelimit import limiter
-
-    limiter.reset()
-    yield
-    limiter.reset()
-
-
 @pytest.fixture
 def clock() -> Clock:
     return Clock()
 
 
+# Com IRONRENT_TEST_DATABASE_URL (Postgres), a suíte roda contra ele (job do CI); senão, SQLite em memória.
+PG_URL = os.environ.get("IRONRENT_TEST_DATABASE_URL", "")
+
+
+@pytest.fixture(scope="session")
+def _pg_engine():
+    if not PG_URL:
+        yield None
+        return
+    from app.config import database_url
+
+    # espera de trava vira erro (lock_timeout) em vez de travar a suíte
+    engine = create_engine(database_url(PG_URL), connect_args={"prepare_threshold": None, "options": "-c lock_timeout=10000"})
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    models.Base.metadata.create_all(engine)
+    yield engine
+    engine.dispose()
+
+
 @pytest.fixture
-def db_sessionmaker():
+def db_sessionmaker(_pg_engine):
+    if _pg_engine is not None:
+        tables = ", ".join(t.name for t in models.Base.metadata.sorted_tables)
+        with _pg_engine.begin() as conn:
+            conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+        yield sessionmaker(bind=_pg_engine, expire_on_commit=False)
+        return
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )

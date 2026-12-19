@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-import threading
-import uuid
 from datetime import datetime as _datetime
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -16,7 +12,8 @@ from ..presenters import equipment_out, photo_out
 from ..schemas import EquipmentIn, EquipmentOut, EquipmentPatch, MediaOut, PhotoChoiceIn, PhotoOut
 from ..ratelimit import by_user
 from ..services import availability
-from ..services.media import delete_media, media_url, private_media_url, save_upload, write_media
+from ..locks import user_lock
+from ..services.media import delete_media, media_url, private_media_url, received, store_file, write_media
 from ..services.photos import PhotoQueueBusy, PhotoRejected, treat_photo
 from ..services.segment import Segmenter, get_segmenter
 from ..services.video import VideoRejected, strip_metadata
@@ -30,7 +27,6 @@ router = APIRouter(prefix="/equipments", tags=["equipamentos"])
 REVIEW_FIELDS = {"declared_value_cents", "category"}
 REVIEW_MEDIA = {"VIDEO", "DOCUMENTO"}
 _MEDIA_NAMES = {"VIDEO": ("vídeo", "vídeos"), "DOCUMENTO": ("documento", "documentos")}
-_media_lock = threading.Lock()  # um processo; com vários workers, trocar por trava no banco
 
 
 def _check_media_limit(db: Session, eq: Equipment, kind: str) -> None:
@@ -114,7 +110,8 @@ def update_equipment(
 def upload_media(
     eq_id: int,
     kind: str = Form(...),
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    blob_path: str | None = Form(None),  # envio feito direto ao Blob (site): incoming/{usuário}/...
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
@@ -127,23 +124,26 @@ def upload_media(
     if kind in _MEDIA_NAMES:
         _check_media_limit(db, eq, kind)  # antes de receber o arquivo (pode ter 200 MB)
     private = kind == "DOCUMENTO"
-    name = save_upload(file, kind, private=private)
-    if kind == "VIDEO":  # o vídeo é público: sai sem GPS/aparelho; o bruto enviado não fica
-        raw, name = name, f"{uuid.uuid4().hex}{Path(name).suffix.lower()}"
-        try:
-            strip_metadata(settings.media_dir / raw, settings.media_dir / name)
-        except VideoRejected as exc:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-        finally:
-            delete_media(raw)
-    with _media_lock:
+    with received(kind, user.id, file, blob_path) as (tmp, original):
+        if kind == "VIDEO":  # o vídeo é público: sai sem GPS/aparelho; o bruto enviado não fica
+            clean = tmp.with_name(f"{tmp.stem}-limpo{tmp.suffix}")
+            try:
+                strip_metadata(tmp, clean)
+                name = store_file(clean, private=False)
+            except VideoRejected as exc:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+            finally:
+                clean.unlink(missing_ok=True)
+        else:
+            name = store_file(tmp, private=private)
+    with user_lock(db, user.id):  # vale entre instâncias (trava consultiva no Postgres)
         try:
             if kind in _MEDIA_NAMES:
                 _check_media_limit(db, eq, kind)  # de novo: outro envio pode ter terminado antes
         except HTTPException:
             delete_media(name, private=private)
             raise
-        media = EquipmentMedia(equipment_id=eq.id, kind=kind, original_name=file.filename or name, path=name)
+        media = EquipmentMedia(equipment_id=eq.id, kind=kind, original_name=original[:255], path=name)
         db.add(media)
         # Nova prova (vídeo/documento) num anúncio aprovado ou reprovado volta para análise.
         # O código não muda: o vídeo enviado acabou de ser gravado com ele.
@@ -158,7 +158,6 @@ def upload_media(
 # ---------- Fotos do anúncio ----------
 
 
-_photo_lock = threading.Lock()  # um processo; com vários workers, trocar por trava no banco
 
 
 def _owned_photo(db: Session, eq: Equipment, photo_id: int) -> EquipmentPhoto:
@@ -171,7 +170,8 @@ def _owned_photo(db: Session, eq: Equipment, photo_id: int) -> EquipmentPhoto:
 @router.post("/{eq_id}/photos", response_model=PhotoOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(by_user("upload"))])
 def upload_photo(
     eq_id: int,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    blob_path: str | None = Form(None),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
     segmenter: Segmenter | None = Depends(get_segmenter),
@@ -182,17 +182,15 @@ def upload_photo(
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"Limite de {settings.max_photos} fotos por anúncio. Remova uma para enviar outra."
         )
-    raw = save_upload(file, "FOTO")  # valida formato e tamanho; o bruto (com EXIF/GPS) não fica
-    try:
-        treated = treat_photo((settings.media_dir / raw).read_bytes(), segmenter)
-    except PhotoRejected as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-    except PhotoQueueBusy as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-    finally:
-        delete_media(raw)
+    with received("FOTO", user.id, file, blob_path) as (tmp, _):  # o bruto (com EXIF/GPS) não fica
+        try:
+            treated = treat_photo(tmp.read_bytes(), segmenter)
+        except PhotoRejected as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        except PhotoQueueBusy as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     # O tratamento leva segundos: o limite é conferido de novo, sob trava, na hora de gravar.
-    with _photo_lock:
+    with user_lock(db, user.id):
         count = db.scalar(select(func.count(EquipmentPhoto.id)).where(EquipmentPhoto.equipment_id == eq.id))
         if count >= settings.max_photos:
             raise HTTPException(

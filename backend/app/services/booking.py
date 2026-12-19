@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from datetime import datetime, timedelta
 
@@ -27,6 +28,8 @@ MAX_RENTAL_DAYS = 365
 # o SELECT ... FOR UPDATE no equipamento faz o mesmo entre processos.
 _booking_lock = threading.Lock()
 
+
+log = logging.getLogger(__name__)
 
 def _fail(code: int, message: str) -> HTTPException:
     return HTTPException(code, message)
@@ -225,7 +228,10 @@ def expire_holds(db: Session, now: datetime) -> int:
     stale = list(db.scalars(select(Booking).where(Booking.status == "PRE_RESERVADA", Booking.expires_at < now)))
     for b in stale:
         if b.payment_id and b.payment_url:
-            get_provider().cancel_charge(b.payment_id)
+            try:
+                get_provider().cancel_charge(b.payment_id)
+            except Exception:  # noqa: BLE001  gateway fora: vence assim mesmo; pagamento tardio é tratado no webhook
+                log.warning("Não deu para cancelar a cobrança %s da reserva %s", b.payment_id, b.id, exc_info=True)
             b.payment_url = None
     db.flush()
     expired = availability.expire_stale(db, now)

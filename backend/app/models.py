@@ -241,3 +241,16 @@ class LedgerEntry(Base):
     amount_cents: Mapped[int] = mapped_column(BigInteger)
     available: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class RateHit(Base):
+    """Uma tentativa contada pelo limite de requisições (no banco, para valer entre instâncias).
+
+    A chave é um hash: nem IP nem e-mail ficam guardados.
+    """
+
+    __tablename__ = "rate_hits"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(32), index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)

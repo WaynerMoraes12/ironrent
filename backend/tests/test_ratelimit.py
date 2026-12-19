@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
 from app.config import settings
@@ -68,21 +72,36 @@ def test_hammering_one_email_does_not_lock_out_other_accounts(client, make_user)
     assert r.status_code == 401
 
 
-def test_limiter_forgets_keys_whose_window_has_passed():
-    from app.ratelimit import RateLimiter
-
-    now = [0.0]
-    lim = RateLimiter(clock=lambda: now[0], sweep_every=100)
-    for i in range(1000):
-        lim.hit(f"login:{i}", 5, 60)
-    now[0] = 61.0
-    for _ in range(100):
-        lim.hit("login:novo", 500, 60)
-    assert lim.size() <= 1
+T0 = datetime(2027, 3, 1, 12, 0, tzinfo=timezone.utc)
 
 
-def test_login_key_does_not_store_the_typed_email(client):
-    from app.ratelimit import limiter
+def test_limit_holds_across_instances(db_sessionmaker):
+    """Duas instâncias da API (duas sessões no mesmo banco) somam as tentativas."""
+    from app.ratelimit import hit
+
+    with db_sessionmaker() as a, db_sessionmaker() as b:
+        assert [hit(a, "login:x", 3, 60, T0), hit(b, "login:x", 3, 60, T0), hit(a, "login:x", 3, 60, T0)] == [0, 0, 0]
+        assert hit(b, "login:x", 3, 60, T0 + timedelta(seconds=10)) == pytest.approx(50)
+        assert hit(b, "login:y", 3, 60, T0) == 0  # outra chave, outra conta
+        assert hit(a, "login:x", 3, 60, T0 + timedelta(seconds=61)) == 0  # a janela andou
+
+
+def test_expired_attempts_are_swept(db_sessionmaker):
+    from app.models import RateHit
+    from app.ratelimit import hit, sweep
+
+    with db_sessionmaker() as s:
+        for i in range(50):
+            hit(s, f"login:{i}", 5, 60, T0)
+        hit(s, "lead:z", 5, 3600, T0)
+        assert sweep(s, T0 + timedelta(seconds=61)) == 50
+        assert s.scalar(select(func.count(RateHit.id))) == 1
+
+
+def test_attempts_store_no_ip_or_email(client, db_sessionmaker):
+    from app.models import RateHit
 
     client.post("/auth/login", json={"email": "segredo@teste.dev", "password": "errada-123456"})
-    assert all("segredo" not in k for k in limiter.keys())
+    with db_sessionmaker() as s:
+        keys = list(s.scalars(select(RateHit.key)))
+    assert keys and all("segredo" not in k and "testclient" not in k and ":" not in k for k in keys)

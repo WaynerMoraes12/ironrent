@@ -75,8 +75,7 @@ def my_balance(user: User = Depends(current_user), db: Session = Depends(get_db)
 from fastapi import File, Form, HTTPException, UploadFile  # noqa: E402
 
 from ..schemas import ReasonIn, ReturnIn  # noqa: E402
-from ..config import settings  # noqa: E402
-from ..services.media import delete_media, save_upload, write_media  # noqa: E402
+from ..services.media import received, write_media  # noqa: E402
 from ..services.photos import PhotoQueueBusy, PhotoRejected, clean_photo  # noqa: E402
 
 
@@ -105,7 +104,8 @@ def register_return(
 def damage_photo(
     booking_id: int,
     unit_index: int = Form(...),
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    blob_path: str | None = Form(None),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
@@ -119,15 +119,13 @@ def damage_photo(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Não há item de dano para esta unidade.")
     if item.photo_path:
         raise HTTPException(status.HTTP_409_CONFLICT, "Esta unidade já tem foto no laudo; ela não pode ser substituída.")
-    raw = save_upload(file, "FOTO")  # valida formato e tamanho; o bruto (com EXIF/GPS) não fica
-    try:
-        cleaned = clean_photo((settings.media_dir / raw).read_bytes())
-    except PhotoRejected as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-    except PhotoQueueBusy as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
-    finally:
-        delete_media(raw)
+    with received("FOTO", user.id, file, blob_path) as (tmp, _):  # o bruto (com EXIF/GPS) não fica
+        try:
+            cleaned = clean_photo(tmp.read_bytes())
+        except PhotoRejected as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        except PhotoQueueBusy as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     item.photo_path = write_media(cleaned, ".jpg")
     db.commit()
     db.refresh(b)

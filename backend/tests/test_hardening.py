@@ -108,10 +108,10 @@ def test_public_media_is_served_with_nosniff(client):
 
 
 def test_production_refuses_wildcard_cors():
-    cfg = Settings(env="production", secret_key="s" * 40, cors_origins=["*"])
+    cfg = Settings(env="production", secret_key="s" * 40, cors_origins=["*"], cron_secret="k" * 32)
     with pytest.raises(RuntimeError, match="IRONRENT_CORS"):
         validate_settings(cfg)
-    validate_settings(Settings(env="production", secret_key="s" * 40, cors_origins=["https://ironrent.app"]))
+    validate_settings(Settings(env="production", secret_key="s" * 40, cors_origins=["https://ironrent.app"], cron_secret="k" * 32))
 
 
 def test_16bit_grayscale_png_keeps_its_brightness():

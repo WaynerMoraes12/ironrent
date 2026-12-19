@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
-from fastapi.responses import FileResponse
+from pathlib import Path
 
-from ..services.media import private_media_path
+from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import StreamingResponse
+
+from ..services.media import CONTENT_TYPES, private_media_stream
 
 router = APIRouter(tags=["mídia"])
 
 
 @router.get("/media-private/{name}")
 def private_file(name: str, exp: int | None = None, sig: str | None = None):
-    path = private_media_path(name, exp, sig)
-    if path is None:
+    chunks = private_media_stream(name, exp, sig)
+    if chunks is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Link inválido ou expirado. Abra o documento de novo pelo anúncio.")
-    return FileResponse(path, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+    return StreamingResponse(
+        chunks, media_type=CONTENT_TYPES.get(Path(name).suffix.lower(), "application/octet-stream"),
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )

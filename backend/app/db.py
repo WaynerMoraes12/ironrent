@@ -32,8 +32,14 @@ class Base(DeclarativeBase):
 def make_engine(url: str | None = None):
     url = url or settings.database_url
     # timeout: espera até 15 s pela trava de escrita do SQLite antes de desistir ("database is locked" → 503)
-    kwargs = {"connect_args": {"check_same_thread": False, "timeout": 15}} if url.startswith("sqlite") else {}
-    return create_engine(url, **kwargs)
+    if url.startswith("sqlite"):
+        return create_engine(url, connect_args={"check_same_thread": False, "timeout": 15})
+    # Postgres (Neon): o banco dorme e o pooler troca conexões; testar antes de usar e sem
+    # comandos preparados no servidor (o pooler em modo transação não os mantém).
+    return create_engine(
+        url, pool_pre_ping=True, pool_recycle=300, pool_size=5, max_overflow=5,
+        connect_args={"prepare_threshold": None},
+    )
 
 
 engine = make_engine()

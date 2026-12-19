@@ -207,15 +207,25 @@ def test_penalty_waiting_for_key_is_sent_once_even_if_retried_meanwhile(client, 
         s.get(User, customer["_id"]).pix_key, s.get(User, customer["_id"]).pix_key_type = "cliente@teste.dev", "EMAIL"
         s.commit()
 
-    class Reentrant(_OneShot):
+    import threading
+
+    def other_request():
+        with db_sessionmaker() as other:
+            payouts.retry_waiting(other, other.get(User, customer["_id"]), clock.now)
+
+    others: list[threading.Thread] = []
+
+    class Concurrent(_OneShot):
         def transfer(self, **kw):  # outra requisição chega enquanto o PIX está sendo pedido
-            if not self.sent:
-                with db_sessionmaker() as other:
-                    payouts.retry_waiting(other, other.get(User, customer["_id"]), clock.now)
+            if not others:
+                others.append(threading.Thread(target=other_request))
+                others[0].start()
+                others[0].join(0.3)  # sem trava, ela mandaria o PIX agora
             return super().transfer(**kw)
 
-    gw = Reentrant(Transfer("tra_1", "CONCLUIDO", ""))
+    gw = Concurrent(Transfer("tra_1", "CONCLUIDO", ""))
     monkeypatch.setattr(payouts, "get_provider", lambda: gw)
     with db_sessionmaker() as s:
         payouts.retry_waiting(s, s.get(User, customer["_id"]), clock.now)
+    others[0].join(15)
     assert len(gw.sent) == 1

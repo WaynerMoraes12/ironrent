@@ -12,6 +12,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEV_SECRET = "dev-inseguro-troque-em-producao-ironrent-2026"
 
 
+def database_url(raw: str) -> str:
+    """Endereço do banco com o driver psycopg 3 (a Neon injeta DATABASE_URL como postgres://...)."""
+    for prefix in ("postgres://", "postgresql://"):
+        if raw.startswith(prefix):
+            return "postgresql+psycopg://" + raw[len(prefix):]
+    return raw
+
+
 @dataclass(frozen=True)
 class SizeTier:
     name: str
@@ -22,13 +30,23 @@ class SizeTier:
 @dataclass
 class Settings:
     env: str = os.environ.get("IRONRENT_ENV", "development")
-    database_url: str = os.environ.get("IRONRENT_DATABASE_URL", f"sqlite:///{BASE_DIR / 'ironrent.db'}")
+    database_url: str = database_url(
+        os.environ.get("IRONRENT_DATABASE_URL") or os.environ.get("DATABASE_URL") or f"sqlite:///{BASE_DIR / 'ironrent.db'}"
+    )
     secret_key: str = os.environ.get("IRONRENT_SECRET", DEV_SECRET)
     token_ttl_hours: int = 24 * 7
     media_dir: Path = Path(os.environ.get("IRONRENT_MEDIA_DIR", BASE_DIR / "media"))  # público (/media)
     # Documentos de posse: fora do diretório público, servidos só por link assinado e temporário.
     private_media_dir: Path = Path(os.environ.get("IRONRENT_PRIVATE_MEDIA_DIR", BASE_DIR / "media_private"))
     private_link_ttl_s: int = 3600
+    # Arquivos: "disk" (pastas acima) ou "blob" (Vercel Blob: uma loja pública e uma privada).
+    storage: str = os.environ.get("IRONRENT_STORAGE", "disk")
+    # A API sob um prefixo (na Vercel, "/api": o site e a API dividem o mesmo domínio).
+    api_prefix: str = os.environ.get("IRONRENT_API_PREFIX", "").rstrip("/")
+    # Segredo das tarefas periódicas (a Vercel manda "Authorization: Bearer $CRON_SECRET").
+    cron_secret: str = os.environ.get("CRON_SECRET", "")
+    blob_public_token: str = os.environ.get("IRONRENT_BLOB_PUBLIC_TOKEN", "")
+    blob_private_token: str = os.environ.get("IRONRENT_BLOB_PRIVATE_TOKEN", "")
     cors_origins: list[str] = field(default_factory=lambda: os.environ.get("IRONRENT_CORS", "*").split(","))
     # Endereço público do site (links nos e-mails).
     public_url: str = os.environ.get("IRONRENT_PUBLIC_URL", "http://localhost:8081")
@@ -115,6 +133,14 @@ def validate_settings(cfg: Settings) -> None:
         raise RuntimeError("Defina IRONRENT_SECRET com pelo menos 32 caracteres aleatórios em produção.")
     if cfg.env == "production" and "*" in cfg.cors_origins:
         raise RuntimeError("Em produção, defina IRONRENT_CORS com as origens do app (ex.: https://ironrent.app), sem '*'.")
+    if cfg.env == "production" and len(cfg.cron_secret) < 16:
+        raise RuntimeError("Defina CRON_SECRET com pelo menos 16 caracteres aleatórios em produção.")
+    if cfg.storage not in ("disk", "blob"):
+        raise RuntimeError("IRONRENT_STORAGE deve ser disk ou blob.")
+    if cfg.storage == "blob" and not (cfg.blob_public_token.startswith("vercel_blob_rw_")
+                                      and cfg.blob_private_token.startswith("vercel_blob_rw_")):
+        raise RuntimeError("Com IRONRENT_STORAGE=blob, defina IRONRENT_BLOB_PUBLIC_TOKEN e IRONRENT_BLOB_PRIVATE_TOKEN "
+                           "(tokens de leitura e escrita da loja pública e da privada).")
     if cfg.payments not in ("simulated", "asaas"):
         raise RuntimeError("IRONRENT_PAYMENTS deve ser simulated ou asaas.")
     if cfg.payments == "asaas":

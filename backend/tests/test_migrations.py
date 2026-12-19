@@ -47,3 +47,47 @@ def test_upgrade_twice_is_harmless(tmp_path):
     migrate.upgrade(engine)
     migrate.upgrade(engine)
     assert _diffs(engine) == []
+
+
+# ---------- Postgres (job do CI com IRONRENT_TEST_DATABASE_URL) ----------
+
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+
+import pytest  # noqa: E402
+
+from .conftest import PG_URL  # noqa: E402
+
+pg_only = pytest.mark.skipif(not PG_URL, reason="só com IRONRENT_TEST_DATABASE_URL (Postgres)")
+
+
+def _pg_schema(name: str):
+    from app.config import database_url
+
+    admin = create_engine(database_url(PG_URL))
+    with admin.begin() as conn:
+        conn.execute(text(f"DROP SCHEMA IF EXISTS {name} CASCADE; CREATE SCHEMA {name}"))
+    admin.dispose()
+    return create_engine(database_url(PG_URL), connect_args={"options": f"-csearch_path={name}"})
+
+
+@pg_only
+def test_postgres_migrations_match_the_models():
+    engine = _pg_schema("migr_a")
+    migrate.upgrade(engine)
+    assert _diffs(engine) == []
+    engine.dispose()
+
+
+@pg_only
+def test_two_instances_starting_together_migrate_once():
+    engine = _pg_schema("migr_b")
+    code = (
+        "import sys; from sqlalchemy import create_engine; from app import migrate; from app.config import database_url; "
+        "migrate.upgrade(create_engine(database_url(sys.argv[1]), connect_args={'options': '-csearch_path=migr_b'}))"
+    )
+    procs = [subprocess.Popen([sys.executable, "-c", code, PG_URL], stderr=subprocess.PIPE) for _ in range(3)]
+    results = [(p.wait(timeout=120), p.stderr.read().decode()[-500:]) for p in procs]
+    assert [rc for rc, _ in results] == [0, 0, 0], results
+    assert _diffs(engine) == []
+    engine.dispose()

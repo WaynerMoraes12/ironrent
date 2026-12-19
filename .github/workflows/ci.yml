@@ -45,6 +45,31 @@ jobs:
         working-directory: backend
         run: python -m pytest -q
 
+  backend-postgres:
+    name: API contra Postgres
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: teste
+          POSTGRES_DB: ironrent_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      IRONRENT_TEST_DATABASE_URL: postgresql://postgres:teste@localhost:5432/ironrent_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Instalar API
+        run: pip install "./backend[dev]"
+      - name: Testes
+        working-directory: backend
+        run: python -m pytest -q
+
   mobile:
     name: App (typecheck, lint, build web)
     runs-on: ubuntu-latest

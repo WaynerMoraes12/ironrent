@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 from . import migrate
 from .services import segment
 from .services.media import move_legacy_documents
-from .api import account, admin, auth, bookings, equipments, health, leads, meta, private_media, search, webhooks
+from .api import account, admin, auth, bookings, equipments, health, leads, meta, private_media, search, tasks, webhooks
 from .config import settings
 from .db import SessionLocal, engine
 
@@ -54,12 +54,13 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
 
     for r in (
         health.router, auth.router, account.router, leads.router, meta.router, search.router, equipments.router, bookings.router, admin.router,
-        private_media.router, webhooks.router,
+        private_media.router, webhooks.router, tasks.router,
     ):
-        app.include_router(r)
+        app.include_router(r, prefix=settings.api_prefix)
 
-    settings.media_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/media", _NoSniffStatic(directory=settings.media_dir), name="media")
+    if settings.storage == "disk":  # no Blob, as fotos e vídeos públicos têm endereço próprio
+        settings.media_dir.mkdir(parents=True, exist_ok=True)
+        app.mount(f"{settings.api_prefix}/media", _NoSniffStatic(directory=settings.media_dir), name="media")
     return app
 
 
