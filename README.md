@@ -1,6 +1,6 @@
 # IronRent
 
-[![CI](https://github.com/WaynerMoraes12/argila/actions/workflows/ci.yml/badge.svg)](https://github.com/WaynerMoraes12/argila/actions/workflows/ci.yml)
+[![CI](https://github.com/WaynerMoraes12/ironrent/actions/workflows/ci.yml/badge.svg)](https://github.com/WaynerMoraes12/ironrent/actions/workflows/ci.yml)
 
 Marketplace de locação de máquinas pesadas de construção. Funciona como uma locadora de carros, mas para retroescavadeiras, escavadeiras, rolos e geradores. Funciona no navegador e como app Android/iOS, a partir do mesmo código.
 
