@@ -8,12 +8,13 @@ from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import engine, mail
 from ..config import settings
 from ..locks import user_lock
-from ..models import Booking, ChargeRequest, Equipment, User
+from ..models import Booking, ChargeRequest, Equipment, User, WebhookEvent
 from ..payments import Customer, get_provider
 from ..schemas import BookingIn
 from ..terms import TERM_VERSION
@@ -229,10 +230,24 @@ def on_booking_paid(db: Session, b: Booking, payment_id: str, now: datetime) -> 
 
 def on_stray_payment(db: Session, b: Booking, payment_id: str) -> None:
     """Pagamento de uma cobrança da locação que não é a dela (ex.: dois pedidos de pagamento ao mesmo
-    tempo): o dinheiro volta ao cliente e a administração fica sabendo."""
+    tempo): o dinheiro volta ao cliente e a administração fica sabendo.
+
+    O mesmo pagamento chega em mais de um evento (RECEIVED, CONFIRMED): a marca stray:{id} entra na mesma
+    transação do estorno, então ele sai uma vez só; dois eventos ao mesmo tempo esperam um pelo outro na chave."""
+    marker = f"stray:{payment_id}"[:80]
+    if db.get(WebhookEvent, marker) is not None:
+        return
+    db.add(WebhookEvent(id=marker, event="STRAY_REFUND"))
+    try:
+        db.flush()
+    except IntegrityError:  # outro evento do mesmo pagamento acabou de estornar
+        db.rollback()
+        return
     result = get_provider().refund(payment_id, b.subtotal_cents)
     if not result.ok:
-        raise _fail(status.HTTP_502_BAD_GATEWAY, result.message)  # o gateway reenvia o evento depois
+        db.rollback()  # sem a marca: o gateway reenvia o evento e tentamos de novo
+        raise _fail(status.HTTP_502_BAD_GATEWAY, result.message)
+    db.commit()
     if settings.admin_email:
         mail.send(
             settings.admin_email, f"Pagamento avulso devolvido: locação #{b.id}",

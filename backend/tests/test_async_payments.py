@@ -337,3 +337,14 @@ def test_gateway_charge_uses_the_chosen_method_not_boleto(client, gateway, custo
     r = book(client, customer, eq["id"])
     assert client.post(f"/bookings/{r.json()['id']}/pay", headers=auth(customer), json={"method": "CARTAO"}).status_code == 200
     assert gateway.methods[-1] == "CARTAO"
+
+
+def test_stray_payment_is_refunded_once_across_its_events(client, gateway, customer, eq):
+    """O Asaas manda RECEIVED e CONFIRMED (ids diferentes) para o mesmo pagamento: o estorno sai uma vez só,
+    e um segundo pedido recusado pelo gateway não trava a fila de webhooks com 502."""
+    b = pending_booking(client, customer, eq["id"])
+    stray = gateway.create_charge(amount_cents=b["subtotal_cents"], description="x", ref=f"booking:{b['id']}", customer=None)
+    assert webhook(client, "PAYMENT_CONFIRMED", stray.id, f"booking:{b['id']}").status_code == 200
+    gateway.refuse_refunds = True  # já estornado: o gateway recusaria um segundo pedido
+    assert webhook(client, "PAYMENT_RECEIVED", stray.id, f"booking:{b['id']}").status_code == 200
+    assert gateway.refunds == [(stray.id, b["subtotal_cents"])]
