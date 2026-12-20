@@ -1,0 +1,9 @@
+{
+  "name": "ironrent-uploads",
+  "private": true,
+  "type": "module",
+  "description": "Gera o token para o site enviar vídeo, documento e foto direto ao Vercel Blob (incoming/).",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@vercel/blob": "3.0.0" }
+}

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
+
+import { attachFile, type UploadContext, type UploadKind } from '@/lib/upload';
 
 import type {
   AdminPhoto,
@@ -89,13 +90,25 @@ async function request<T>(method: string, path: string, body?: unknown, form?: F
   return data as T;
 }
 
-function appendFile(form: FormData, field: string, file: PickedFile) {
-  if (Platform.OS === 'web' && file.file) {
-    form.append(field, file.file, file.name);
-  } else {
-    // React Native aceita { uri, name, type } no FormData
-    form.append(field, { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
-  }
+// Envio de arquivo: direto ao Blob no site quando a API pede (upload_mode), senão junto do formulário.
+let uploadModeP: Promise<'multipart' | 'blob'> | null = null;
+const uploadContext = (): UploadContext => ({
+  mode: () =>
+    (uploadModeP ??= request<SiteConfig>('GET', '/config')
+      .then((c) => c.upload_mode)
+      .catch((e) => {
+        uploadModeP = null;
+        throw e;
+      })),
+  userId: () => request<User>('GET', '/me').then((u) => u.id),
+  authorization: token ? `Bearer ${token}` : null,
+});
+
+async function fileForm(file: PickedFile, kind: UploadKind, fields: Record<string, string> = {}): Promise<FormData> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  await attachFile(form, file, kind, uploadContext());
+  return form;
 }
 
 const qs = (params: Record<string, string | number | undefined | null>) => {
@@ -151,17 +164,10 @@ export const api = {
   myEquipments: () => request<Equipment[]>('GET', '/equipments/mine'),
   createEquipment: (data: EquipmentInput) => request<Equipment>('POST', '/equipments', data),
   updateEquipment: (id: number, data: Partial<EquipmentInput>) => request<Equipment>('PATCH', `/equipments/${id}`, data),
-  uploadMedia: (id: number, kind: MediaKind, file: PickedFile) => {
-    const form = new FormData();
-    form.append('kind', kind);
-    appendFile(form, 'file', file);
-    return request<Media>('POST', `/equipments/${id}/media`, undefined, form);
-  },
-  uploadPhoto: (id: number, file: PickedFile) => {
-    const form = new FormData();
-    appendFile(form, 'file', file);
-    return request<Photo>('POST', `/equipments/${id}/photos`, undefined, form);
-  },
+  uploadMedia: async (id: number, kind: MediaKind, file: PickedFile) =>
+    request<Media>('POST', `/equipments/${id}/media`, undefined, await fileForm(file, kind, { kind })),
+  uploadPhoto: async (id: number, file: PickedFile) =>
+    request<Photo>('POST', `/equipments/${id}/photos`, undefined, await fileForm(file, 'FOTO')),
   choosePhotoVersion: (id: number, photoId: number, use_treated: boolean) =>
     request<Photo>('PATCH', `/equipments/${id}/photos/${photoId}`, { use_treated }),
   deletePhoto: (id: number, photoId: number) => request<void>('DELETE', `/equipments/${id}/photos/${photoId}`),
@@ -174,12 +180,8 @@ export const api = {
   noShow: (id: number) => request<Booking>('POST', `/bookings/${id}/no-show`),
   registerReturn: (id: number, items: DamageInput[], returned_date?: string) =>
     request<Booking>('POST', `/bookings/${id}/return`, { items, returned_date }),
-  uploadDamagePhoto: (id: number, unitIndex: number, file: PickedFile) => {
-    const form = new FormData();
-    form.append('unit_index', String(unitIndex));
-    appendFile(form, 'file', file);
-    return request<Booking>('POST', `/bookings/${id}/damage-photos`, undefined, form);
-  },
+  uploadDamagePhoto: async (id: number, unitIndex: number, file: PickedFile) =>
+    request<Booking>('POST', `/bookings/${id}/damage-photos`, undefined, await fileForm(file, 'FOTO', { unit_index: String(unitIndex) })),
 
   // cliente
   book: (equipment_id: number, start_date: string, end_date: string, units: number, term_version: string) =>

@@ -87,4 +87,20 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx expo lint
       - run: npm test
-      - run: npx expo export --platform web
+      - run: npm run build:web
+
+  uploads:
+    name: Envio direto ao Blob (token)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: uploads
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: uploads/package-lock.json
+      - run: npm ci
+      - run: npm test
