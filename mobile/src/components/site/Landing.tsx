@@ -7,6 +7,7 @@ import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } fro
 import { api, mediaUrl } from '@/api/client';
 import type { City, SearchResult } from '@/api/types';
 import { Button, Plate } from '@/components/ui';
+import { featuredMachines } from '@/lib/featured';
 import { money } from '@/lib/format';
 import { findCity, normalize } from '@/lib/text';
 import { colors, focusRing, fonts, lift, radius, space } from '@/theme';
@@ -25,7 +26,7 @@ export function Landing() {
   useEffect(() => {
     api
       .search({})
-      .then((r) => setItems([...r].sort((a, b) => b.photos.length - a.photos.length).slice(0, 8)))
+      .then((r) => setItems(featuredMachines(r, 8)))
       .catch(() => setItems([]));
   }, []);
 

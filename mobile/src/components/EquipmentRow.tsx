@@ -73,8 +73,8 @@ const styles = StyleSheet.create({
   distNum: { fontFamily: fonts.displayBlack, fontSize: 30, lineHeight: 30, color: colors.terracota, fontVariant: ['tabular-nums'] },
   distUnit: { fontFamily: fonts.bold, fontSize: 12, color: colors.terracota },
   thumb: {
-    width: 84,
-    height: 63,
+    width: 112,
+    height: 84,
     borderRadius: radius.md,
     backgroundColor: colors.concretoEscuro,
     alignItems: 'center',

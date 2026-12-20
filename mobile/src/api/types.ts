@@ -140,6 +140,9 @@ export interface Photo {
   use_treated: boolean;
   review_status: PhotoReview;
   review_reason: string | null;
+  /** foto de terceiros (as de demonstração): "Autor (licença), via Wikimedia Commons" */
+  credit?: string | null;
+  credit_url?: string | null;
 }
 
 export interface AdminPhoto {

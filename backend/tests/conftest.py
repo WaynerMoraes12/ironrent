@@ -42,6 +42,13 @@ def outbox(monkeypatch):
     return mailer.outbox
 
 
+@pytest.fixture(autouse=True)
+def isolated_media(tmp_path, monkeypatch):
+    """Nenhum teste grava na pasta de mídia de verdade (a carga de demonstração copia fotos)."""
+    monkeypatch.setattr(settings, "media_dir", tmp_path / "media")
+    monkeypatch.setattr(settings, "private_media_dir", tmp_path / "media_private")
+
+
 @pytest.fixture
 def clock() -> Clock:
     return Clock()

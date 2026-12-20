@@ -97,6 +97,8 @@ class PhotoOut(BaseModel):
     use_treated: bool
     review_status: str = "APROVADA"  # PENDENTE | APROVADA | RECUSADA
     review_reason: str | None = None
+    credit: str | None = None  # "Autor (licença), via Wikimedia Commons" nas fotos de demonstração
+    credit_url: str | None = None
 
 
 class ApproveIn(BaseModel):

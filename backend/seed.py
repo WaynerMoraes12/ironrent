@@ -6,9 +6,11 @@ existir, não faz nada. Todas as contas usam a senha ``demo1234``.
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import engine as calc
@@ -31,31 +33,34 @@ USERS = [
     ("cliente2@ironrent.dev", "Empreiteira Horizonte", False),
 ]
 
-# (dono, nome, categoria, valor declarado R$, diária R$, unidades, cidade, descrição)
+# (dono, nome, categoria, valor declarado R$, diária R$, unidades, cidade, descrição, foto em fotos_demo/)
+# Os nomes seguem o modelo que aparece na foto, para o anúncio não prometer outra máquina.
 MACHINES = [
-    (1, "Retroescavadeira CASE 580N", "Retroescavadeira", 420_000, 1_350, 2, "São Paulo", "4x4, cabine fechada com ar, 2.100 h de uso."),
-    (1, "Escavadeira hidráulica 20 t", "Escavadeira", 780_000, 2_600, 1, "São Paulo", "Caçamba de 1,2 m³, esteira com 80% de vida útil."),
-    (1, "Mini carregadeira Bobcat S450", "Mini carregadeira", 230_000, 650, 3, "Campinas", "Com vassoura recolhedora e garfo palete."),
-    (1, "Rolo compactador liso 11 t", "Rolo compactador", 520_000, 1_500, 1, "Jundiaí", "Vibratório, ideal para base e sub-base."),
-    (1, "Plataforma tesoura 10 m", "Plataforma elevatória", 120_000, 380, 4, "São Paulo", "Elétrica, uso interno e externo."),
-    (1, "Mini escavadeira 3,5 t", "Mini escavadeira", 260_000, 780, 2, "Sorocaba", "Lâmina frontal, ótima para valas e fundações."),
-    (2, "Retroescavadeira JCB 3CX", "Retroescavadeira", 450_000, 1_400, 1, "Belo Horizonte", "Tração 4x4, extensível."),
-    (2, "Pá carregadeira 12 t", "Pá carregadeira", 690_000, 2_100, 1, "Belo Horizonte", "Caçamba 2,3 m³."),
-    (2, "Motoniveladora 140K", "Motoniveladora", 1_250_000, 3_900, 1, "Uberlândia", "GPS pronto para nivelamento."),
-    (2, "Caminhão basculante 14 m³", "Caminhão basculante", 560_000, 1_700, 2, "Juiz de Fora", "Traçado 6x4."),
-    (2, "Compactador de solo (sapo)", "Compactador", 14_000, 120, 6, "Belo Horizonte", "Motor 4 tempos a gasolina."),
-    (2, "Rolo compactador pé de carneiro", "Rolo compactador", 610_000, 1_650, 1, "Rio de Janeiro", "Para solos coesivos."),
-    (3, "Trator agrícola 75 cv", "Trator", 280_000, 700, 1, "Ribeirão Preto", "Com grade aradora e roçadeira."),
-    (3, "Trator de esteira D6", "Trator de esteira", 1_480_000, 4_200, 1, "Rio Verde", "Lâmina e escarificador."),
-    (3, "Retroescavadeira usada 4x2", "Retroescavadeira", 190_000, 850, 1, "Piracicaba", "Revisada em 2026, boa para obras leves."),
-    (3, "Escavadeira 14 t", "Escavadeira", 590_000, 1_900, 1, "Goiânia", "Engate rápido, martelo hidráulico opcional."),
-    (1, "Mini carregadeira com rompedor", "Mini carregadeira", 245_000, 720, 1, "Santos", "Rompedor hidráulico incluso."),
-    (2, "Manipulador telescópico 14 m", "Manipulador telescópico", 640_000, 1_800, 1, "Curitiba", "Garfo e cesto acoplável."),
-    (3, "Betoneira 400 L", "Betoneira", 9_000, 90, 5, "Bauru", "Motor elétrico trifásico."),
-    (1, "Gerador 100 kVA", "Gerador", 98_000, 420, 2, "Campinas", "Silenciado, carenado."),
+    (1, "Retroescavadeira Case 580N", "Retroescavadeira", 420_000, 1_350, 2, "São Paulo", "4x4, cabine fechada com ar, 2.100 h de uso.", "retro-case-580n"),
+    (1, "Escavadeira hidráulica CAT 320", "Escavadeira", 780_000, 2_600, 1, "São Paulo", "20 t, caçamba de 1,2 m³, esteira com 80% de vida útil.", "escavadeira-cat-320"),
+    (1, "Mini carregadeira Bobcat S630", "Mini carregadeira", 230_000, 650, 3, "Campinas", "Com vassoura recolhedora e garfo palete.", "bobcat-s630"),
+    (1, "Rolo compactador liso CAT CS663E", "Rolo compactador", 520_000, 1_500, 1, "Jundiaí", "Vibratório, ideal para base e sub-base.", "rolo-liso-cat-cs663e"),
+    (1, "Plataforma tesoura elétrica", "Plataforma elevatória", 120_000, 380, 4, "São Paulo", "Elétrica, uso interno e externo.", "plataforma-tesoura"),
+    (1, "Mini escavadeira Kubota KX71-3", "Mini escavadeira", 260_000, 780, 2, "Sorocaba", "Lâmina frontal, ótima para valas e fundações.", "mini-escavadeira-kubota"),
+    (2, "Retroescavadeira JCB 3CX", "Retroescavadeira", 450_000, 1_400, 1, "Belo Horizonte", "Tração 4x4, extensível.", "retro-jcb-3cx"),
+    (2, "Pá carregadeira CAT 950K", "Pá carregadeira", 690_000, 2_100, 1, "Belo Horizonte", "Caçamba de 3 m³.", "pa-carregadeira-cat-950k"),
+    (2, "Motoniveladora CAT 120H", "Motoniveladora", 1_250_000, 3_900, 1, "Uberlândia", "Pronta para nivelamento com GPS.", "motoniveladora-cat-120h"),
+    (2, "Caminhão basculante Mercedes-Benz Arocs", "Caminhão basculante", 560_000, 1_700, 2, "Juiz de Fora", "Traçado 8x4, caçamba de 14 m³.", "basculante-arocs"),
+    (2, "Compactador de solo (sapo) Wacker Neuson", "Compactador", 14_000, 120, 6, "Belo Horizonte", "Motor a gasolina, ideal para valas e calçadas.", "compactador-sapo"),
+    (2, "Rolo compactador pé de carneiro", "Rolo compactador", 610_000, 1_650, 1, "Rio de Janeiro", "Para solos coesivos.", "rolo-pe-de-carneiro"),
+    (3, "Trator Massey Ferguson 290", "Trator", 280_000, 700, 1, "Ribeirão Preto", "Acompanha grade aradora e roçadeira.", "trator-mf-290"),
+    (3, "Trator de esteira CAT D6T", "Trator de esteira", 1_480_000, 4_200, 1, "Rio Verde", "Lâmina e escarificador.", "trator-esteira-d6t"),
+    (3, "Retroescavadeira Case 580M usada", "Retroescavadeira", 190_000, 850, 1, "Piracicaba", "Revisada em 2026, boa para obras leves.", "retro-case-580m"),
+    (3, "Escavadeira CAT 315", "Escavadeira", 590_000, 1_900, 1, "Goiânia", "15 t, engate rápido, martelo hidráulico opcional.", "escavadeira-cat-315"),
+    (1, "Mini carregadeira Bobcat S570", "Mini carregadeira", 245_000, 720, 1, "Santos", "Acompanha rompedor hidráulico acoplável.", "bobcat-s570"),
+    (2, "Manipulador telescópico 3 t", "Manipulador telescópico", 640_000, 1_800, 1, "Curitiba", "Com estabilizadores, garfo e cesto acoplável.", "manipulador-telescopico"),
+    (3, "Betoneira 400 L", "Betoneira", 9_000, 90, 5, "Bauru", "Com motor e rodas para mudar de lugar na obra.", "betoneira"),
+    (1, "Gerador 100 kVA em reboque", "Gerador", 98_000, 420, 2, "Campinas", "Silenciado, carenado.", "gerador-100kva"),
 ]
 
-PENDING = (2, "Escavadeira 30 t (em análise)", "Escavadeira", 1_100_000, 3_500, 1, "Curitiba", "Aguardando verificação do vídeo.")
+PENDING = (2, "Escavadeira CAT 320 (em análise)", "Escavadeira", 1_100_000, 3_500, 1, "Curitiba", "Aguardando verificação do vídeo.", "escavadeira-cat-320-analise")
+
+PHOTOS_DIR = Path(__file__).resolve().parent / "fotos_demo"
 
 
 def _city(name: str) -> dict:
@@ -63,7 +68,7 @@ def _city(name: str) -> dict:
 
 
 def _equipment(owner: models.User, spec: tuple, status: str, today: date) -> models.Equipment:
-    _, name, category, value, daily, units, city, desc = spec
+    _, name, category, value, daily, units, city, desc, _photo = spec
     c = _city(city)
     eq = models.Equipment(
         owner_id=owner.id, name=name, category=category, description=desc,
@@ -88,6 +93,54 @@ def _booking(db: Session, eq: models.Equipment, customer: models.User, start: da
     db.flush()
     ledger.record_rental_charge(db, b, subtotal, fee, payout, eq.owner_id)
     return b
+
+
+def _photo_sources() -> dict[str, dict]:
+    path = PHOTOS_DIR / "fontes.json"
+    if not path.exists():
+        return {}
+    return {item["slug"]: item for item in json.loads(path.read_text(encoding="utf-8")) if item.get("tratamento")}
+
+
+def _license_pt(license_: str) -> str:
+    return "domínio público" if license_.lower() == "public domain" else license_
+
+
+def attach_demo_photos(db: Session) -> int:
+    """Põe a foto real em cada máquina de demonstração que está sem foto. Devolve quantas ganharam.
+
+    Roda também num banco de demonstração antigo (anterior às fotos) sem duplicar nada, e não mexe
+    em máquina que já tem foto. Fotos do Wikimedia Commons, com autor e licença no crédito.
+    """
+    from app.services.media import write_media
+
+    sources = _photo_sources()
+    owners = {i + 1: email for i, (email, _, _) in enumerate(USERS[1:4])}
+    added = 0
+    for spec, review in [(m, "APROVADA") for m in MACHINES] + [(PENDING, "PENDENTE")]:
+        source = sources.get(spec[8])
+        if source is None:
+            continue
+        eq = db.scalar(
+            select(models.Equipment).join(models.User, models.Equipment.owner_id == models.User.id)
+            .where(models.User.email == owners[spec[0]], models.Equipment.name == spec[1])
+        )
+        has_photo = eq is not None and db.scalar(
+            select(func.count(models.EquipmentPhoto.id)).where(models.EquipmentPhoto.equipment_id == eq.id)
+        )
+        if eq is None or has_photo:  # conta no banco: a lista em memória pode estar velha
+            continue
+        original = write_media((PHOTOS_DIR / f"{source['slug']}-original.jpg").read_bytes(), ".jpg")
+        treated = write_media((PHOTOS_DIR / f"{source['slug']}-tratada.jpg").read_bytes(), ".jpg")
+        eq.photos.append(models.EquipmentPhoto(
+            original_path=original, treated_path=treated, treatment=source["tratamento"],
+            use_treated=source.get("usar_tratada", True),
+            review_status=review, credit=f"{source['autor']} ({_license_pt(source['licenca'])}), via Wikimedia Commons",
+            credit_url=source["pagina"],
+        ))
+        added += 1
+    db.commit()
+    return added
 
 
 def demo_password() -> str | None:
@@ -163,6 +216,7 @@ def seed(db: Session, now: datetime | None = None, password: str = DEMO_PASSWORD
     ledger.release_payouts(db, done)
 
     db.commit()
+    attach_demo_photos(db)
     return True
 
 
@@ -183,6 +237,9 @@ if __name__ == "__main__":
     migrate.upgrade(engine)
     with SessionLocal() as session:
         created = seed(session, password=password)
+        photos = attach_demo_photos(session)
     print("Dados de demonstração criados." if created else "Dados de demonstração já existiam.")
+    if photos:
+        print(f"Fotos reais postas em {photos} máquinas.")
     shown = password if password == DEMO_PASSWORD else "a de IRONRENT_DEMO_PASSWORD"
     print(f"Contas: {', '.join(e for e, _, _ in USERS)} — senha: {shown}")

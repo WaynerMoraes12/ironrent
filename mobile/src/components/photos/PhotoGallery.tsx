@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { mediaUrl } from '@/api/client';
 import type { Photo } from '@/api/types';
@@ -45,6 +45,18 @@ export function PhotoGallery({ photos, name }: { photos: Photo[]; name: string }
           </Pressable>
         ) : null}
       </View>
+      {p.credit ? (
+        <Text style={styles.credit}>
+          Foto:{' '}
+          {p.credit_url ? (
+            <Text accessibilityRole="link" style={styles.creditLink} onPress={() => Linking.openURL(p.credit_url!)}>
+              {p.credit}
+            </Text>
+          ) : (
+            p.credit
+          )}
+        </Text>
+      ) : null}
       {photos.length > 1 ? (
         <View style={styles.thumbs}>
           {photos.map((ph, k) => (
@@ -82,6 +94,8 @@ const styles = StyleSheet.create({
   noteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space(3), flexWrap: 'wrap' },
   link: { paddingVertical: 2 },
   linkText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.terracota, textDecorationLine: 'underline' },
+  credit: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16, color: colors.apagado },
+  creditLink: { textDecorationLine: 'underline' },
   thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
   thumb: {
     width: 64,

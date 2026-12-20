@@ -112,6 +112,9 @@ class EquipmentPhoto(Base):
     # Moderação: foto nova só aparece para clientes quando APROVADA (junto com o anúncio ou sozinha).
     review_status: Mapped[str] = mapped_column(String(12), default="PENDENTE")  # PENDENTE | APROVADA | RECUSADA
     review_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Crédito de foto de terceiros (só as de demonstração, do Wikimedia Commons): autor e licença.
+    credit: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    credit_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     equipment: Mapped[Equipment] = relationship(back_populates="photos")
 

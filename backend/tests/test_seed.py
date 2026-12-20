@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 
 from app import models
 from app.security import verify_password
-from seed import DEMO_PASSWORD, seed
+from seed import DEMO_PASSWORD, attach_demo_photos, seed
 
 NOW = datetime(2027, 3, 1, 12, 0, tzinfo=timezone.utc)
 
@@ -85,3 +85,55 @@ def test_seed_uses_given_password(db):
     admin = db.scalar(select(models.User).where(models.User.email == "admin@ironrent.dev"))
     assert verify_password("uma-senha-bem-longa", admin.password_hash)
     assert not verify_password(DEMO_PASSWORD, admin.password_hash)
+
+
+def test_every_demo_machine_gets_a_real_photo_with_credit(db):
+    from app.storage import get_storage
+
+    seed(db, NOW)
+    approved = list(db.scalars(select(models.Equipment).where(models.Equipment.status == "APROVADO")))
+    assert approved and all(eq.photos for eq in approved)
+    for eq in approved:
+        photo = eq.photos[0]
+        assert photo.review_status == "APROVADA"  # já aparece para clientes
+        assert photo.credit and "Wikimedia Commons" in photo.credit
+        assert photo.credit_url.startswith("https://commons.wikimedia.org/wiki/File:")
+        for name in (photo.original_path, photo.treated_path):
+            assert get_storage().get(name, private=False)  # o arquivo foi copiado para a mídia
+
+
+def test_machine_in_review_gets_its_photo_in_the_queue(db):
+    seed(db, NOW)
+    pending = db.scalar(select(models.Equipment).where(models.Equipment.status == "EM_ANALISE"))
+    assert pending.photos and pending.photos[0].review_status == "PENDENTE"
+
+
+def test_attach_demo_photos_fills_an_older_demo_database(db):
+    seed(db, NOW)
+    for photo in list(db.scalars(select(models.EquipmentPhoto))):
+        db.delete(photo)
+    db.commit()
+    added = attach_demo_photos(db)
+    assert added == count(db, models.Equipment)
+    assert attach_demo_photos(db) == 0  # roda de novo sem duplicar
+    assert count(db, models.EquipmentPhoto) == added
+
+
+def test_attach_demo_photos_keeps_photos_the_owner_sent(db):
+    seed(db, NOW)
+    eq = db.scalar(select(models.Equipment).where(models.Equipment.status == "APROVADO"))
+    db.delete(eq.photos[0])
+    db.add(models.EquipmentPhoto(equipment_id=eq.id, original_path="a.jpg", treated_path="b.jpg", treatment="AJUSTADA"))
+    db.commit()
+    attach_demo_photos(db)
+    db.refresh(eq)
+    assert [p.original_path for p in eq.photos] == ["a.jpg"]
+
+
+def test_photo_credit_is_in_the_public_listing(client, db_sessionmaker):
+    with db_sessionmaker() as s:
+        seed(s, NOW)
+    res = client.get("/search", params={"q": "retroescavadeira"}).json()
+    eq = client.get(f"/equipments/{res[0]['id']}").json()
+    assert "Wikimedia Commons" in eq["photos"][0]["credit"]
+    assert eq["photos"][0]["credit_url"].startswith("https://commons.wikimedia.org/")

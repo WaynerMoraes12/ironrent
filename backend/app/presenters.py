@@ -19,6 +19,8 @@ def photo_out(p: EquipmentPhoto) -> PhotoOut:
         use_treated=p.use_treated,
         review_status=p.review_status,
         review_reason=p.review_reason,
+        credit=p.credit,
+        credit_url=p.credit_url,
     )
 
 
