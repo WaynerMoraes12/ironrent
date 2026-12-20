@@ -22,12 +22,16 @@ RUN pip install "./backend[recorte]" \
  && chmod -R a+rX /srv/models
 
 WORKDIR /srv/backend
-ENV IRONRENT_DATABASE_URL=sqlite:////data/ironrent.db IRONRENT_MEDIA_DIR=/data/media IRONRENT_PRIVATE_MEDIA_DIR=/data/media_private
-VOLUME ["/data"]
+# Padrões para rodar a imagem sozinha: SQLite e arquivos em /data. Na Vercel, o DATABASE_URL do Neon
+# substitui o padrão e os arquivos vão ao Blob (IRONRENT_STORAGE=blob).
+ENV PORT=8000 DATABASE_URL=sqlite:////data/ironrent.db IRONRENT_MEDIA_DIR=/data/media IRONRENT_PRIVATE_MEDIA_DIR=/data/media_private
 EXPOSE 8000
 
 RUN useradd --create-home ironrent && mkdir -p /data && chown ironrent /data
 USER ironrent
 
-# IRONRENT_TRUSTED_PROXIES: IP do proxy (nginx) na frente da API; só dele o X-Forwarded-For é aceito.
-CMD ["sh", "-c", "if [ \"$IRONRENT_SEED_DEMO\" = \"1\" ]; then python seed.py; fi && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips \"${IRONRENT_TRUSTED_PROXIES:-127.0.0.1}\""]
+# PORT: porta de escuta (a Vercel define; padrão 8000).
+# IRONRENT_TRUSTED_PROXIES: quem pode informar o IP do cliente (X-Forwarded-For). Atrás de nginx, o IP
+# dele; na Vercel, "*" (o contêiner só recebe tráfego pela rede da Vercel).
+# IRONRENT_SEED_DEMO=1: cria os dados de exemplo (uma vez; ver seed.py para a regra da senha).
+CMD ["sh", "-c", "if [ \"$IRONRENT_SEED_DEMO\" = \"1\" ]; then python seed.py; fi && exec uvicorn app.main:app --host 0.0.0.0 --port \"${PORT:-8000}\" --proxy-headers --forwarded-allow-ips \"${IRONRENT_TRUSTED_PROXIES:-127.0.0.1}\""]

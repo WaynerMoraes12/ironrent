@@ -51,3 +51,37 @@ def test_seed_refuses_production(db, monkeypatch):
     assert seed_allowed() is False
     monkeypatch.setattr(settings, "env", "development")
     assert seed_allowed() is True
+
+
+def test_production_demo_needs_strong_password(monkeypatch):
+    from app.config import settings
+    from seed import demo_password
+
+    monkeypatch.setattr(settings, "env", "production")
+    monkeypatch.setattr(settings, "demo", True)
+    monkeypatch.delenv("IRONRENT_DEMO_PASSWORD", raising=False)
+    assert demo_password() is None  # sem senha própria: recusa (demo1234 é pública)
+    monkeypatch.setenv("IRONRENT_DEMO_PASSWORD", "curta")
+    assert demo_password() is None
+    monkeypatch.setenv("IRONRENT_DEMO_PASSWORD", "uma-senha-bem-longa")
+    assert demo_password() == "uma-senha-bem-longa"
+    monkeypatch.setattr(settings, "demo", False)
+    assert demo_password() is None  # produção de verdade: nunca
+
+
+def test_development_uses_known_password_unless_overridden(monkeypatch):
+    from app.config import settings
+    from seed import demo_password
+
+    monkeypatch.setattr(settings, "env", "development")
+    monkeypatch.delenv("IRONRENT_DEMO_PASSWORD", raising=False)
+    assert demo_password() == DEMO_PASSWORD
+    monkeypatch.setenv("IRONRENT_DEMO_PASSWORD", "outra-senha-qualquer")
+    assert demo_password() == "outra-senha-qualquer"
+
+
+def test_seed_uses_given_password(db):
+    seed(db, NOW, password="uma-senha-bem-longa")
+    admin = db.scalar(select(models.User).where(models.User.email == "admin@ironrent.dev"))
+    assert verify_password("uma-senha-bem-longa", admin.password_hash)
+    assert not verify_password(DEMO_PASSWORD, admin.password_hash)

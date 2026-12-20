@@ -2,13 +2,15 @@
 
 [![CI](https://github.com/WaynerMoraes12/argila/actions/workflows/ci.yml/badge.svg)](https://github.com/WaynerMoraes12/argila/actions/workflows/ci.yml)
 
-Marketplace de locação de máquinas pesadas de construção. Funciona como uma locadora de carros, mas para retroescavadeiras, escavadeiras, rolos e geradores. Funciona no navegador e como app Android/iOS, a partir do mesmo código. "IronRent" é um nome provisório.
+Marketplace de locação de máquinas pesadas de construção. Funciona como uma locadora de carros, mas para retroescavadeiras, escavadeiras, rolos e geradores. Funciona no navegador e como app Android/iOS, a partir do mesmo código.
 
 - **Locadores** cadastram as máquinas e provam que elas existem com um vídeo guiado (e documentos, se tiverem). Também liberam períodos de disponibilidade e definem a diária.
 - **Clientes** buscam pelo nome da máquina e veem primeiro a mais próxima. Depois escolhem as datas, pré-reservam e pagam pela plataforma.
 - **A plataforma** retém de 21% (máquinas pequenas) a 16% (grandes), repassa o resto ao locador e media danos e disputas.
 
-> **Pagamento simulado.** Nenhum valor é cobrado de verdade. Pix aprova na hora. No cartão, qualquer número aprova, menos `4000 0000 0000 0002`, que simula recusa.
+> **Pagamento.** Na Vercel, o pagamento passa pelo [Asaas](https://www.asaas.com) (Pix e cartão, por link), e o locador saca por Pix. Rodando local, o pagamento é simulado: Pix aprova na hora e, no cartão, qualquer número aprova, menos `4000 0000 0000 0002`, que simula recusa.
+>
+> **Publicar:** veja [docs/publicar.md](docs/publicar.md).
 
 ![Busca: máquinas ordenadas pela distância de Jundiaí, com a foto tratada da escolhida ao lado](docs/img/busca.png)
 
@@ -20,11 +22,18 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 
 ## O que já funciona
 
+**Site**
+- Página inicial com a busca no topo, o simulador de quanto o locador recebe e formulários de contato.
+- Páginas Como funciona, Anuncie, Perguntas frequentes, Contato, Termos de uso e Política de privacidade.
+- Busca sem resultado oferece aviso por e-mail quando a máquina aparecer perto da obra (com confirmação do e-mail).
+- Todos os contatos chegam em **Moderação → Contatos do site**, com situação (novo, em contato, virou cliente) e exportação CSV.
+- Cada página sai pronta no build, com título e descrição para o Google, `robots.txt` e `sitemap.xml`.
+
 **Cliente**
 - Busca por nome, ordenada pela distância: localização do aparelho ou cidade digitada, raio de 300 km.
 - Régua de 90 dias com as unidades livres em cada dia. O cliente escolhe o período e a quantidade.
 - Pré-reserva com aceite do termo de responsabilidade. Ela segura as unidades por 30 minutos; sem pagamento, expira e as unidades voltam.
-- Pagamento simulado (Pix ou cartão). Cancelamento. Laudo de dano: aceitar ou contestar.
+- Pagamento pelo Asaas (Pix ou cartão) ou simulado no ambiente local. Cobranças extras (diárias a mais, dano) por link. Cancelamento. Laudo de dano: aceitar ou contestar.
 - Contestação de cobranças que o locador lança sozinho (não comparecimento, diárias extras): 72 h para contestar, e o locador só recebe depois do prazo ou da decisão.
 - Devolução antecipada devolve as diárias não usadas; se o locador cancelar uma locação paga, o cliente recebe tudo de volta mais uma multa.
 
@@ -76,7 +85,7 @@ O recorte usa o modelo `isnet-general-use` via [rembg](https://github.com/daniel
 ## Arquitetura
 
 ```
- Expo / React Native  ──HTTP──▶  FastAPI (Python)  ──▶  SQLite (via SQLAlchemy)
+ Expo / React Native  ──HTTP──▶  FastAPI (Python)  ──▶  Postgres (Neon) ou SQLite
  (web + Android + iOS)               │
                                      ├──▶ ironrent_engine (C++17, pybind11)
                                      │      distância e ordenação, porte/margem/dano,
@@ -88,8 +97,9 @@ O recorte usa o modelo `isnet-general-use` via [rembg](https://github.com/daniel
 | Pasta | O que tem |
 |---|---|
 | [engine/](engine/) | Motor em C++17 com testes nativos (CTest) e módulo Python via pybind11 + scikit-build-core |
-| [backend/](backend/) | API FastAPI + SQLAlchemy, pagamento simulado, ledger de cobranças e repasses, testes pytest |
-| [mobile/](mobile/) | App Expo (SDK 58, expo-router), paleta vermelho-terrosa, mesma base para web e celular |
+| [backend/](backend/) | API FastAPI + SQLAlchemy, pagamento pelo Asaas (ou simulado), ledger de cobranças e repasses, testes pytest |
+| [mobile/](mobile/) | Site e app Expo (SDK 58, expo-router), paleta vermelho-terrosa, mesma base para web e celular |
+| [uploads/](uploads/) | Função Node que libera o envio direto de arquivos ao Vercel Blob |
 
 ### Por que C++
 
@@ -147,7 +157,7 @@ Todas usam a senha `demo1234`.
 | `locadora1@ironrent.dev`, `locadora2@ironrent.dev`, `locadora3@ironrent.dev` | locadoras |
 | `cliente1@ironrent.dev`, `cliente2@ironrent.dev` | clientes |
 
-O seed se recusa a rodar com `IRONRENT_ENV=production`. Em produção, defina `IRONRENT_SECRET` com 32 caracteres aleatórios ou mais e `IRONRENT_CORS` com a origem do app (sem `*`).
+Com `IRONRENT_ENV=production`, o seed só roda com `IRONRENT_DEMO=1` e uma senha própria de 12+ caracteres em `IRONRENT_DEMO_PASSWORD` (a `demo1234` é pública). Em produção, defina também `IRONRENT_SECRET` com 32 caracteres aleatórios ou mais e `IRONRENT_CORS` com a origem do site (sem `*`). A lista completa está em [docs/publicar.md](docs/publicar.md).
 
 ### Testes
 
@@ -157,7 +167,10 @@ cd backend && IRONRENT_FORCE_PY_ENGINE=1 python -m pytest -q     # fallback Pyth
 cmake -S engine -B engine/build -DIRONRENT_BUILD_PYTHON=OFF -DIRONRENT_BUILD_TESTS=ON \
   && cmake --build engine/build && ctest --test-dir engine/build
 cd mobile && npx tsc --noEmit && npx expo lint && npm test
+cd uploads && npm test
 ```
+
+Para rodar a suíte da API também contra Postgres, defina `IRONRENT_TEST_DATABASE_URL` (ex.: `postgresql://postgres:senha@localhost:5432/ironrent_test`).
 
 O banco é criado e atualizado por migrações (Alembic, em [backend/app/migrations](backend/app/migrations)) na subida da API; um banco antigo é adotado sem perder dados.
 

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "mobile/",
+      "installCommand": "npm ci",
+      "buildCommand": "npm run build:web",
+      "outputDirectory": "dist",
+      "cleanUrls": true,
+      "rewrites": [
+        { "source": "/booking/:id/pay", "destination": "/booking/[id]/pay.html" },
+        { "source": "/booking/:id", "destination": "/booking/[id].html" },
+        { "source": "/equipment/:id", "destination": "/equipment/[id].html" },
+        { "source": "/owner/equipment/:id/availability", "destination": "/owner/equipment/[id]/availability.html" },
+        { "source": "/owner/equipment/:id/edit", "destination": "/owner/equipment/[id]/edit.html" },
+        { "source": "/owner/equipment/:id", "destination": "/owner/equipment/[id].html" },
+        { "source": "/owner/return/:id", "destination": "/owner/return/[id].html" }
+      ]
+    },
+    "api": {
+      "root": "./",
+      "runtime": "container",
+      "entrypoint": "backend/Dockerfile"
+    },
+    "uploads": {
+      "root": "uploads/",
+      "installCommand": "npm ci"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": { "service": "api" } },
+    { "source": "/uploads/:path*", "destination": { "service": "uploads", "path": "/:path*" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ],
+  "schedules": {
+    "tick": { "schedule": "*/15 * * * *", "path": "/api/tasks/tick" }
+  },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(self), payment=()" },
+        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains" }
+      ]
+    }
+  ]
+}

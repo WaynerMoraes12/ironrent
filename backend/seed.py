@@ -90,14 +90,30 @@ def _booking(db: Session, eq: models.Equipment, customer: models.User, start: da
     return b
 
 
-def seed_allowed() -> bool:
-    """Contas demo têm senha conhecida: nunca em produção."""
+def demo_password() -> str | None:
+    """Senha das contas de exemplo, ou None se a carga não é permitida.
+
+    Local: demo1234 (ou IRONRENT_DEMO_PASSWORD). Site público (produção): só com IRONRENT_DEMO=1
+    e uma senha própria de 12+ caracteres em IRONRENT_DEMO_PASSWORD, porque o admin de exemplo vê
+    os contatos que o site recebe.
+    """
+    import os
+
     from app.config import settings
 
-    return settings.env != "production"
+    own = os.environ.get("IRONRENT_DEMO_PASSWORD", "")
+    if settings.env != "production":
+        return own or DEMO_PASSWORD
+    if settings.demo and len(own) >= 12:
+        return own
+    return None
 
 
-def seed(db: Session, now: datetime | None = None) -> bool:
+def seed_allowed() -> bool:
+    return demo_password() is not None
+
+
+def seed(db: Session, now: datetime | None = None, password: str = DEMO_PASSWORD) -> bool:
     """Popula o banco. Devolve False se já havia dados de demonstração."""
     from app.security import hash_password
 
@@ -105,7 +121,7 @@ def seed(db: Session, now: datetime | None = None) -> bool:
     if db.scalar(select(models.User).where(models.User.email == USERS[0][0])):
         return False
     today = today_br(now)
-    pw = hash_password(DEMO_PASSWORD)
+    pw = hash_password(password)
     users = [models.User(email=e, name=n, is_admin=a, password_hash=pw) for e, n, a in USERS]
     db.add_all(users)
     db.flush()
@@ -155,13 +171,18 @@ if __name__ == "__main__":
 
     from app.db import SessionLocal, engine
 
-    if not seed_allowed():
-        sys.exit("Recusado: dados de demonstração (senhas conhecidas) não são criados com IRONRENT_ENV=production.")
+    password = demo_password()
+    if password is None:
+        sys.exit(
+            "Recusado: em produção, os dados de exemplo só são criados com IRONRENT_DEMO=1 e uma senha própria"
+            " de 12+ caracteres em IRONRENT_DEMO_PASSWORD."
+        )
 
     from app import migrate
 
     migrate.upgrade(engine)
     with SessionLocal() as session:
-        created = seed(session)
+        created = seed(session, password=password)
     print("Dados de demonstração criados." if created else "Dados de demonstração já existiam.")
-    print(f"Contas: {', '.join(e for e, _, _ in USERS)} — senha: {DEMO_PASSWORD}")
+    shown = password if password == DEMO_PASSWORD else "a de IRONRENT_DEMO_PASSWORD"
+    print(f"Contas: {', '.join(e for e, _, _ in USERS)} — senha: {shown}")

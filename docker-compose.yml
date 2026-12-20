@@ -10,6 +10,9 @@ services:
     environment:
       IRONRENT_ENV: development
       IRONRENT_SEED_DEMO: "1"
+      IRONRENT_DATABASE_URL: sqlite:////data/ironrent.db
+      IRONRENT_MEDIA_DIR: /data/media
+      IRONRENT_PRIVATE_MEDIA_DIR: /data/media_private
     volumes:
       - ironrent-data:/data
 

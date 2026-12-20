@@ -10,3 +10,7 @@ mobile/.expo
 mobile/dist
 .git
 .superpowers
+mobile
+uploads
+docs
+.playwright-mcp
