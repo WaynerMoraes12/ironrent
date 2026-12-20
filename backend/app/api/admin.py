@@ -10,7 +10,7 @@ from ..deps import get_db, get_now, require_admin
 from ..models import Equipment, User
 from ..presenters import equipment_out
 from ..schemas import ApproveIn, EquipmentOut, RejectIn
-from ..services import leads
+from ..services import leads, payouts
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -122,7 +122,9 @@ def disputes(_: User = Depends(require_admin), db: Session = Depends(get_db)):
 
 @router.post("/bookings/{booking_id}/resolve", response_model=BookingOut)
 def resolve(booking_id: int, data: ResolveIn, admin: User = Depends(require_admin), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
-    return booking_out(booking_svc.resolve_dispute(db, _booking(db, booking_id), admin, data.items, data.returned_date, now))
+    out = booking_out(booking_svc.resolve_dispute(db, _booking(db, booking_id), admin, data.items, data.returned_date, now))
+    payouts.dispatch_queued(db, now)  # multa liberada vai ao cliente
+    return out
 
 
 @router.post("/bookings/{booking_id}/resolve-charge", response_model=BookingOut)
@@ -131,7 +133,9 @@ def resolve_charge(
     now: datetime = Depends(get_now),
 ):
     b = _booking(db, booking_id)
-    return booking_out(booking_svc.resolve_charge(db, b, admin, data.uphold, data.returned_date, now))
+    out = booking_out(booking_svc.resolve_charge(db, b, admin, data.uphold, data.returned_date, now))
+    payouts.dispatch_queued(db, now)  # multa liberada vai ao cliente
+    return out
 
 
 def _booking(db: Session, booking_id: int) -> Booking:
@@ -139,3 +143,48 @@ def _booking(db: Session, booking_id: int) -> Booking:
     if b is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Locação não encontrada.")
     return b
+
+
+# ---------- Dinheiro travado ----------
+from ..models import ChargeRequest, Payout  # noqa: E402
+from ..schemas import AdminChargeOut, AdminPayoutOut, PayoutOut, SettlePayoutIn  # noqa: E402
+
+
+@router.get("/charges", response_model=list[AdminChargeOut])
+def pending_charges(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Cobranças depois da locação (diárias extras, dano) que o cliente ainda não pagou: seguram o repasse."""
+    return list(db.scalars(
+        select(ChargeRequest).where(ChargeRequest.status == "PENDENTE").order_by(ChargeRequest.created_at, ChargeRequest.id)
+    ))
+
+
+@router.post("/charges/{charge_id}/waive", response_model=BookingOut)
+def waive_charge(charge_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
+    cr = db.get(ChargeRequest, charge_id)
+    if cr is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cobrança não encontrada.")
+    out = booking_out(booking_svc.waive_charge(db, cr, admin, now))
+    payouts.dispatch_queued(db, now)  # repasse liberado pode pagar multa ao cliente
+    return out
+
+
+@router.get("/payouts", response_model=list[AdminPayoutOut])
+def stuck_payouts(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Transferências na fila ou sem resposta, e multas ao cliente que não saíram."""
+    rows = db.execute(
+        select(Payout, User).join(User, User.id == Payout.user_id).where(or_(
+            Payout.status.in_((payouts.QUEUED, "PENDENTE")), (Payout.status == "FALHOU") & (Payout.kind == "MULTA"),
+        )).order_by(Payout.created_at, Payout.id)
+    ).all()
+    return [
+        AdminPayoutOut.model_validate({**PayoutOut.model_validate(p).model_dump(), "user_email": u.email, "user_name": u.name})
+        for p, u in rows
+    ]
+
+
+@router.post("/payouts/{payout_id}/settle", response_model=PayoutOut)
+def settle_payout(
+    payout_id: int, data: SettlePayoutIn, _: User = Depends(require_admin), db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+):
+    return payouts.settle(db, payout_id, data.done, data.reason, now)

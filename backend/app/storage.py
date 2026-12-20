@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Generator, Iterator
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -41,6 +42,7 @@ class Storage(Protocol):
     def stream(self, name: str, *, private: bool) -> Generator[bytes, None, None] | None: ...
     def delete(self, name: str, *, private: bool) -> None: ...
     def url(self, name: str) -> str: ...
+    def list_private(self, prefix: str) -> list[tuple[str, datetime]]: ...
 
 
 class DiskStorage:
@@ -81,6 +83,17 @@ class DiskStorage:
 
     def url(self, name: str) -> str:
         return f"/media/{check_name(name)}"
+
+    def list_private(self, prefix: str) -> list[tuple[str, datetime]]:
+        """Arquivos privados sob o prefixo (ex.: incoming/), com a data de gravação."""
+        root = settings.private_media_dir
+        base = root / check_name(prefix.rstrip("/"))
+        if not base.is_dir():
+            return []
+        return sorted(
+            (p.relative_to(root).as_posix(), datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc))
+            for p in base.rglob("*") if p.is_file()
+        )
 
 
 class BlobError(RuntimeError):
@@ -164,6 +177,23 @@ class BlobStorage:
 
     def url(self, name: str) -> str:
         return self._delivery(name, private=False)
+
+    def list_private(self, prefix: str) -> list[tuple[str, datetime]]:
+        """Lista a loja privada sob o prefixo, página por página (GET /api/blob?prefix=&cursor=)."""
+        found: list[tuple[str, datetime]] = []
+        cursor: str | None = None
+        while True:
+            params = {"prefix": prefix, "limit": "1000"} | ({"cursor": cursor} if cursor else {})
+            r = self._client.get(self.API, params=params, headers=self._headers(True))
+            if r.status_code >= 400:
+                raise BlobError(f"Blob recusou a listagem ({r.status_code}).")
+            body = r.json()
+            for b in body.get("blobs", []):
+                at = datetime.fromisoformat(b["uploadedAt"].replace("Z", "+00:00"))
+                found.append((b["pathname"], at))
+            cursor = body.get("cursor")
+            if not body.get("hasMore") or not cursor:
+                return found
 
 
 @lru_cache(maxsize=4)

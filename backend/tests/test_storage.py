@@ -158,3 +158,41 @@ def test_claim_checks_kind_size_and_existence(client, owner, monkeypatch):
     assert send({"kind": "DOCUMENTO", "blob_path": big}).status_code == 413
     assert get_storage().get(big, private=True) is None  # recusado também é apagado
     assert send({"kind": "DOCUMENTO"}).status_code == 422  # nem arquivo nem caminho
+
+
+def test_blob_lists_a_prefix_page_by_page():
+    pages = {
+        None: {"blobs": [{"pathname": "incoming/1/a.mp4", "uploadedAt": "2027-03-10T10:00:00.000Z", "url": "u1"}],
+               "cursor": "c2", "hasMore": True},
+        "c2": {"blobs": [{"pathname": "incoming/2/b.pdf", "uploadedAt": "2027-03-10T12:30:00.000Z", "url": "u2"}],
+               "hasMore": False},
+    }
+    seen = []
+
+    def fake(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=pages[request.url.params.get("cursor")])
+
+    blob = BlobStorage(PUB, PRIV, client=httpx.Client(transport=httpx.MockTransport(fake)))
+    found = blob.list_private("incoming/")
+    assert [(n, at.isoformat()) for n, at in found] == [
+        ("incoming/1/a.mp4", "2027-03-10T10:00:00+00:00"), ("incoming/2/b.pdf", "2027-03-10T12:30:00+00:00")]
+    assert all(r.url.params["prefix"] == "incoming/" and r.headers["authorization"] == f"Bearer {PRIV}" for r in seen)
+
+
+def test_disk_lists_private_files_under_a_prefix(disk):
+    disk.put("incoming/1/a.pdf", b"x", private=True, content_type="application/pdf")
+    disk.put("docs/b.pdf", b"x", private=True, content_type="application/pdf")
+    disk.put("incoming/1/pub.jpg", b"x", private=False, content_type="image/jpeg")
+    assert [n for n, _ in disk.list_private("incoming/")] == ["incoming/1/a.pdf"]
+
+
+def test_upload_authorization_is_rate_limited_per_user(client, owner, customer):
+    """O serviço de envio direto pede autorização aqui antes de cada token: sem isso, um login enche o Blob."""
+    limit = settings.rate_limits["upload"][0]
+    for _ in range(limit):
+        r = client.post("/uploads/authorize", headers=auth(owner))
+        assert r.status_code == 200 and r.json() == {"id": owner["_id"]}
+    assert client.post("/uploads/authorize", headers=auth(owner)).status_code == 429
+    assert client.post("/uploads/authorize", headers=auth(customer)).status_code == 200  # cada um com o seu limite
+    assert client.post("/uploads/authorize").status_code == 401

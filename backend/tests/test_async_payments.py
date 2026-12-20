@@ -30,16 +30,21 @@ class FakeGateway:
         self.cancelled: list[str] = []
         self.refunds: list[tuple[str, int]] = []
         self.transfers: list[dict] = []
+        self.refuse_refunds = False
+        self.methods: list[str | None] = []
 
     def create_charge(self, *, amount_cents, description, ref, customer, method=None, card_number=None):
         cid = f"pay_{next(self._n)}"
         self.charges[cid] = (amount_cents, ref)
+        self.methods.append(method)
         return Charge(cid, "PENDENTE", url=f"https://pagar.test/{cid}", customer_provider_id="cus_1")
 
     def cancel_charge(self, charge_id):
         self.cancelled.append(charge_id)
 
     def refund(self, payment_id, amount_cents):
+        if self.refuse_refunds:
+            return PaymentResult(False, payment_id, "Estorno recusado pelo gateway.")
         self.refunds.append((payment_id, amount_cents))
         return PaymentResult(True, payment_id, "ok")
 
@@ -263,3 +268,72 @@ def test_damage_is_charged_by_link_and_credited_when_paid(client, db, gateway, c
     webhook(client, "PAYMENT_CONFIRMED", gateway.charge_for(f"charge:{req['id']}"), f"charge:{req['id']}")
     assert balance(client, owner)["available_cents"] == b["payout_cents"] + damage
     assert db.scalar(select(func.sum(models.LedgerEntry.amount_cents)).where(models.LedgerEntry.booking_id == b["id"])) == 0
+
+
+# --- revisão final: caminhos de dinheiro real -------------------------------------------
+
+
+def test_paid_then_cancelled_is_not_refunded_again_by_a_later_paid_event(client, gateway, customer, eq):
+    b = paid(client, gateway, customer, eq["id"])
+    cid = gateway.charge_for(f"booking:{b['id']}")
+    assert client.post(f"/bookings/{b['id']}/cancel", headers=auth(customer)).status_code == 200
+    assert gateway.refunds == [(cid, b["subtotal_cents"])]
+    # cartão: CONFIRMED na autorização, RECEIVED na liquidação (dias depois)
+    assert webhook(client, "PAYMENT_CONFIRMED", cid, f"booking:{b['id']}").status_code == 200
+    assert gateway.refunds == [(cid, b["subtotal_cents"])]
+
+
+def test_no_show_is_not_refunded_again_by_a_later_paid_event(client, gateway, clock, owner, customer, eq):
+    b = paid(client, gateway, customer, eq["id"], start="2027-03-02", end="2027-03-04")
+    cid = gateway.charge_for(f"booking:{b['id']}")
+    clock.now = clock.now.replace(day=3)
+    assert client.post(f"/bookings/{b['id']}/no-show", headers=auth(owner)).status_code == 200
+    assert len(gateway.refunds) == 1
+    webhook(client, "PAYMENT_CONFIRMED", cid, f"booking:{b['id']}")
+    assert len(gateway.refunds) == 1
+
+
+def test_no_show_refund_refused_keeps_the_booking_paid(client, db, gateway, clock, owner, customer, eq):
+    b = paid(client, gateway, customer, eq["id"], start="2027-03-02", end="2027-03-04")
+    clock.now = clock.now.replace(day=3)
+    gateway.refuse_refunds = True
+    r = client.post(f"/bookings/{b['id']}/no-show", headers=auth(owner))
+    assert r.status_code == 502
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["status"] == "PAGA"
+    assert ledger_rows(db, b["id"], "REFUND") == 0
+
+
+def test_hold_expired_by_a_page_view_still_gets_its_charge_cancelled(client, db, gateway, clock, customer, eq):
+    from app.services import booking as svc
+
+    b = pending_booking(client, customer, eq["id"])
+    clock.now = clock.now.replace(hour=13)
+    assert client.get("/bookings/mine", headers=auth(customer)).status_code == 200  # expira na leitura
+    svc.expire_holds(db, clock.now)
+    assert gateway.cancelled == [gateway.charge_for(f"booking:{b['id']}")]
+    svc.expire_holds(db, clock.now)
+    assert len(gateway.cancelled) == 1  # uma vez só
+
+
+def test_paid_event_for_an_unknown_charge_of_the_booking_is_refunded(client, gateway, customer, admin, eq, outbox):
+    b = pending_booking(client, customer, eq["id"])
+    stray = gateway.create_charge(amount_cents=b["subtotal_cents"], description="x", ref=f"booking:{b['id']}", customer=None)
+    assert webhook(client, "PAYMENT_RECEIVED", stray.id, f"booking:{b['id']}").status_code == 200
+    assert gateway.refunds == [(stray.id, b["subtotal_cents"])]
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["status"] == "PRE_RESERVADA"
+
+
+def test_late_payment_after_the_start_date_is_refunded_even_with_room(client, gateway, clock, customer, eq):
+    b = pending_booking(client, customer, eq["id"], start="2027-03-02", end="2027-03-04")
+    clock.now = clock.now.replace(day=3)
+    cid = gateway.charge_for(f"booking:{b['id']}")
+    webhook(client, "PAYMENT_RECEIVED", cid, f"booking:{b['id']}")
+    assert gateway.refunds == [(cid, b["subtotal_cents"])]
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["status"] == "EXPIRADA"
+
+
+def test_gateway_charge_uses_the_chosen_method_not_boleto(client, gateway, customer, eq):
+    with_document(client, customer)
+    r = book(client, customer, eq["id"])
+    assert client.post(f"/bookings/{r.json()['id']}/pay", headers=auth(customer), json={"method": "CARTAO"}).status_code == 200
+    assert gateway.methods[-1] == "CARTAO"

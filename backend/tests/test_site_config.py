@@ -41,3 +41,17 @@ def test_terms_mention_test_mode_only_while_payments_are_test(client, monkeypatc
     monkeypatch.setattr(settings, "payments", "asaas")
     monkeypatch.setattr(settings, "asaas_env", "production")
     assert "nenhum valor é cobrado" not in client.get("/terms").json()["text"]
+
+
+def test_demo_login_hint_only_outside_production(client, monkeypatch):
+    """No site público a senha das contas de exemplo é própria: a tela de entrar não pode mostrá-la."""
+    monkeypatch.setattr(settings, "demo", True)
+    monkeypatch.setattr(settings, "env", "development")
+    monkeypatch.delenv("IRONRENT_DEMO_PASSWORD", raising=False)
+    assert client.get("/config").json()["demo_login"] == {"password": "demo1234"}
+    monkeypatch.setattr(settings, "env", "production")
+    monkeypatch.setenv("IRONRENT_DEMO_PASSWORD", "uma-senha-bem-longa")
+    assert client.get("/config").json()["demo_login"] is None
+    monkeypatch.setattr(settings, "env", "development")
+    monkeypatch.setattr(settings, "demo", False)
+    assert client.get("/config").json()["demo_login"] is None

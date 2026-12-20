@@ -3,6 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { attachFile, type UploadContext, type UploadKind } from '@/lib/upload';
 
 import type {
+  AdminCharge,
+  AdminPayout,
   AdminPhoto,
   Balance,
   Booking,
@@ -207,6 +209,11 @@ export const api = {
     request<Booking>('POST', `/admin/bookings/${id}/resolve-charge`, { uphold, returned_date }),
   reject: (id: number, reason: string) => request<Equipment>('POST', `/admin/equipments/${id}/reject`, { reason }),
   disputes: () => request<Booking[]>('GET', '/admin/disputes'),
+  pendingCharges: () => request<AdminCharge[]>('GET', '/admin/charges'),
+  waiveCharge: (id: number) => request<Booking>('POST', `/admin/charges/${id}/waive`),
+  stuckPayouts: () => request<AdminPayout[]>('GET', '/admin/payouts'),
+  settlePayout: (id: number, done: boolean, reason?: string) =>
+    request<Payout>('POST', `/admin/payouts/${id}/settle`, { done, reason }),
   leads: (p: { kind?: LeadKind; status?: LeadStatus }) => request<Lead[]>('GET', `/admin/leads${qs(p)}`),
   setLeadStatus: (id: number, status: LeadStatus) => request<Lead>('PATCH', `/admin/leads/${id}`, { status }),
   /** CSV dos contatos (com o token, pois a rota é da moderação) */

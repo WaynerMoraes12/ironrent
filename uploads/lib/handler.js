@@ -7,7 +7,7 @@ const json = (status, data) => new Response(JSON.stringify(data), { status, head
 
 /**
  * fetchImpl: fetch (injetável no teste). token: token da loja privada do Blob.
- * apiBase: endereço da API (ex.: https://dominio/api); GET {apiBase}/me confere o login.
+ * apiBase: endereço da API (ex.: https://dominio/api); POST {apiBase}/uploads/authorize confere o login e o limite.
  */
 export function makeHandler({ fetchImpl = fetch, token, apiBase }) {
   return async function POST(request) {
@@ -20,7 +20,7 @@ export function makeHandler({ fetchImpl = fetch, token, apiBase }) {
     const authorization = request.headers.get('authorization');
     const base = (apiBase || new URL('/api', request.url).href).replace(/\/$/, '');
     const fetchMe = (auth) =>
-      fetchImpl(`${base}/me`, { headers: { authorization: auth }, signal: AbortSignal.timeout(8000) });
+      fetchImpl(`${base}/uploads/authorize`, { method: 'POST', headers: { authorization: auth }, signal: AbortSignal.timeout(8000) });
     try {
       const out = await handleUpload({
         token,

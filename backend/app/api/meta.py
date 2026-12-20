@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter
 
 from ..cities import CITIES
@@ -17,6 +19,11 @@ def site_config():
     return {
         "tiers": [{"name": t.name, "max_value_cents": t.max_value_cents, "fee_bps": t.fee_bps} for t in settings.tiers],
         "demo": settings.demo,
+        # Dica de login das contas de exemplo: só fora de produção, onde a senha é a padrão (ou a local).
+        "demo_login": (
+            {"password": os.environ.get("IRONRENT_DEMO_PASSWORD") or "demo1234"}
+            if settings.demo and settings.env != "production" else None
+        ),
         "payments": settings.payments,
         "test_payments": settings.payments != "asaas" or settings.asaas_env != "production",
         "upload_mode": "blob" if settings.storage == "blob" else "multipart",

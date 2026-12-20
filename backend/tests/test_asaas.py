@@ -148,3 +148,10 @@ def test_transfer_refused_by_asaas_fails():
     fake = FakeAsaas(fail={"POST /v3/transfers": "Chave PIX inválida"})
     t = provider(fake).transfer(amount_cents=10_000, pix_key="x", pix_key_type="EVP", ref="payout:3", description="Saque")
     assert t.status == "FALHOU" and "Chave PIX inválida" in t.message
+
+
+@pytest.mark.parametrize(("method", "billing"), [("PIX", "PIX"), ("CARTAO", "CREDIT_CARD"), (None, "UNDEFINED")])
+def test_charge_uses_the_chosen_method(method, billing):
+    fake = FakeAsaas(existing_customer="cus_1")
+    provider(fake).create_charge(amount_cents=100, description="x", ref="booking:5", customer=CUSTOMER, method=method)
+    assert fake.calls[-1][2]["billingType"] == billing

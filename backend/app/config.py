@@ -96,6 +96,7 @@ class Settings:
             "booking": (20, 60),  # por usuário
             "forgot": (5, 3600),  # por IP: pedidos de nova senha
             "lead": (10, 3600),  # por IP: formulários de contato do site
+            "pix_password": (5, 900),  # por usuário: senha pedida para trocar a chave PIX
         }
     )
 

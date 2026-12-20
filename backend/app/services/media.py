@@ -174,3 +174,20 @@ def move_legacy_documents(db: Session) -> int:
 
 def media_url(name: str) -> str:
     return get_storage().url(name)
+
+
+INCOMING_MAX_AGE_S = 3600  # envio direto ao Blob não reclamado em 1 h é abandono (ou abuso): apaga
+
+
+def sweep_incoming(now) -> int:
+    """Apaga de incoming/ o que ninguém transformou em anexo. Chamado pelo agendamento."""
+    from datetime import timedelta
+
+    storage = get_storage()
+    limit = now - timedelta(seconds=INCOMING_MAX_AGE_S)
+    gone = 0
+    for name, at in storage.list_private("incoming/"):
+        if at < limit:
+            storage.delete(name, private=True)
+            gone += 1
+    return gone

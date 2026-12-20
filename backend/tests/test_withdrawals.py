@@ -32,7 +32,7 @@ def concluded(client, clock, owner, customer, eq_id, start="2027-03-10", end="20
 
 
 def set_pix(client, user, key="52998224725", kind="CPF"):
-    assert client.patch("/me", headers=auth(user), json={"pix_key": key, "pix_key_type": kind}).status_code == 200
+    assert client.patch("/me", headers=auth(user), json={"pix_key": key, "pix_key_type": kind, "current_password": "senha-forte"}).status_code == 200
 
 
 def withdraw(client, user, amount):
@@ -229,3 +229,64 @@ def test_penalty_waiting_for_key_is_sent_once_even_if_retried_meanwhile(client, 
         payouts.retry_waiting(s, s.get(User, customer["_id"]), clock.now)
     others[0].join(15)
     assert len(gw.sent) == 1
+
+
+# --- revisão final: o PIX só sai depois de registrado ------------------------------------
+
+
+def test_transfer_validation_during_the_request_finds_the_payout(client, clock, owner, customer, eq, monkeypatch, db_sessionmaker):
+    from app.services import payouts
+
+    concluded(client, clock, owner, customer, eq["id"])
+    set_pix(client, owner)
+    fake = gateway_fixture(monkeypatch)
+    seen: list[bool] = []
+    original = fake.transfer
+
+    def transfer(**kw):  # o Asaas chama a validação antes de responder ao pedido
+        with db_sessionmaker() as other:
+            seen.append(payouts.validate_transfer(other, {"id": "tra_v", "value": kw["amount_cents"] / 100,
+                                                           "externalReference": kw["ref"], "pixAddressKey": kw["pix_key"]}))
+        return original(**kw)
+
+    fake.transfer = transfer
+    assert withdraw(client, owner, 5000).status_code == 201
+    assert seen == [True]
+
+
+def test_transfer_validation_refuses_another_pix_key(client, clock, owner, customer, eq, monkeypatch):
+    concluded(client, clock, owner, customer, eq["id"])
+    set_pix(client, owner)
+    fake = gateway_fixture(monkeypatch)
+    withdraw(client, owner, 5000)
+    t = fake.transfers[0]
+    url, hdr = "/webhooks/asaas/transfer-validation", {"asaas-access-token": TOKEN}
+    base = {"id": t["id"], "value": 50.0, "externalReference": t["ref"]}
+    other = client.post(url, headers=hdr, json={"type": "TRANSFER", "transfer": {**base, "pixAddressKey": "ladrao@x.com"}})
+    assert other.json()["status"] == "REFUSED"
+    same = client.post(url, headers=hdr, json={"type": "TRANSFER", "transfer": {**base, "pixAddressKey": "529.982.247-25"}})
+    assert same.json() == {"status": "APPROVED"}
+
+
+def test_compensation_freed_by_a_page_view_is_sent_by_the_tick_once(client, clock, owner, customer, make_user, eq, monkeypatch):
+    monkeypatch.setattr(settings, "cron_secret", "s" * 32)
+    set_pix(client, customer, "cliente@teste.dev", "EMAIL")
+    b = paid_booking(client, customer, eq["id"], start="2027-03-20", end="2027-03-22")
+    r = client.post(f"/bookings/{b['id']}/cancel", headers=auth(owner))
+    penalty = r.json()["owner_penalty_cents"]
+    assert penalty and r.json()["owner_penalty_paid_cents"] == 0  # locador sem saldo: vira dívida
+    other = make_user("Outro cliente")
+    late = paid_booking(client, other, eq["id"], start="2027-03-05", end="2027-03-06")
+    clock.set("2027-03-05T12:00:00")
+    assert client.post(f"/bookings/{late['id']}/start", headers=auth(owner)).status_code == 200
+    clock.set("2027-03-08T18:00:00")  # devolveu 2 dias depois: diárias extras com prazo de contestação
+    assert client.post(f"/bookings/{late['id']}/return", json={"items": []}, headers=auth(owner)).status_code == 200
+    clock.set("2027-03-12T12:00:00")
+    client.get("/bookings/mine", headers=auth(other))  # a leitura encerra o prazo e libera o repasse
+    sent = client.get("/me/withdrawals", headers=auth(customer)).json()
+    assert [(p["kind"], p["status"]) for p in sent] == [("MULTA", "FILA")]  # na fila, sem PIX numa leitura
+    hdr = {"Authorization": f"Bearer {'s' * 32}"}
+    assert client.post("/tasks/tick", headers=hdr).status_code == 200
+    assert client.post("/tasks/tick", headers=hdr).status_code == 200
+    sent = client.get("/me/withdrawals", headers=auth(customer)).json()
+    assert [(p["kind"], p["status"]) for p in sent] == [("MULTA", "CONCLUIDO")]

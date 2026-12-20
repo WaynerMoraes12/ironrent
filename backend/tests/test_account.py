@@ -14,7 +14,7 @@ def test_profile_starts_empty_and_updates(client, customer):
         "/me",
         headers=auth(customer),
         json={"name": "Construtora Alicerce", "phone": "(11) 98765-4321", "cpf_cnpj": "11.222.333/0001-81",
-              "pix_key": "11.222.333/0001-81", "pix_key_type": "CNPJ"},
+              "pix_key": "11.222.333/0001-81", "pix_key_type": "CNPJ", "current_password": "senha-forte"},
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -36,8 +36,8 @@ def test_profile_rejects_invalid_documents(client, customer):
 
 
 def test_profile_can_clear_pix(client, customer):
-    client.patch("/me", headers=auth(customer), json={"pix_key": "52998224725", "pix_key_type": "CPF"})
-    r = client.patch("/me", headers=auth(customer), json={"pix_key": None, "pix_key_type": None})
+    client.patch("/me", headers=auth(customer), json={"pix_key": "52998224725", "pix_key_type": "CPF", "current_password": "senha-forte"})
+    r = client.patch("/me", headers=auth(customer), json={"pix_key": None, "pix_key_type": None, "current_password": "senha-forte"})
     assert r.status_code == 200 and r.json()["pix_key"] is None
 
 
@@ -114,3 +114,23 @@ def test_mail_failure_does_not_break_forgot(client, customer, monkeypatch):
 
     monkeypatch.setattr(mail, "get_mailer", lambda: Broken())
     assert client.post("/auth/forgot", json={"email": customer["_email"]}).status_code == 204
+
+
+def test_pix_key_change_needs_the_current_password(client, customer):
+    """Quem pegou só o token (sessão aberta, aparelho perdido) não desvia os saques para outra chave."""
+    r = client.patch("/me", headers=auth(customer), json={"pix_key": "52998224725", "pix_key_type": "CPF"})
+    assert r.status_code == 403
+    r = client.patch("/me", headers=auth(customer), json={"pix_key": "52998224725", "pix_key_type": "CPF", "current_password": "errada"})
+    assert r.status_code == 403
+    assert client.get("/me", headers=auth(customer)).json()["pix_key"] is None
+    r = client.patch("/me", headers=auth(customer), json={"pix_key": "52998224725", "pix_key_type": "CPF", "current_password": "senha-forte"})
+    assert r.status_code == 200 and r.json()["pix_key"] == "52998224725"
+
+
+def test_pix_key_change_is_told_by_email(client, customer, outbox):
+    client.patch("/me", headers=auth(customer), json={"pix_key": "52998224725", "pix_key_type": "CPF", "current_password": "senha-forte"})
+    sent = [m for m in outbox if m.to == customer["_email"]]
+    assert sent and "PIX" in sent[-1].subject
+    assert "******8224725" not in sent[-1].text and "4725" in sent[-1].text  # mostra só o final da chave
+    client.patch("/me", headers=auth(customer), json={"phone": "(11) 98765-4321"})
+    assert len([m for m in outbox if m.to == customer["_email"]]) == len(sent)  # outros campos não avisam

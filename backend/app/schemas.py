@@ -25,6 +25,7 @@ class ProfileIn(BaseModel):
     cpf_cnpj: str | None = Field(default=None, max_length=20)
     pix_key: str | None = Field(default=None, max_length=80)
     pix_key_type: Literal["CPF", "CNPJ", "EMAIL", "PHONE", "EVP"] | None = None
+    current_password: str | None = Field(default=None, max_length=200)  # obrigatória para trocar a chave PIX
 
 
 class ForgotIn(BaseModel):
@@ -350,6 +351,26 @@ class PayoutOut(BaseModel):
     booking_id: int | None
     created_at: datetime
     done_at: datetime | None
+
+
+class AdminPayoutOut(PayoutOut):
+    user_email: str
+    user_name: str
+
+
+class AdminChargeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    booking_id: int
+    kind: str  # DIARIAS_EXTRAS | DANO
+    amount_cents: int
+    status: str
+    created_at: datetime
+
+
+class SettlePayoutIn(BaseModel):
+    done: bool  # true: saiu (confirmado no painel do meio de pagamento); false: não saiu
+    reason: str | None = Field(default=None, max_length=255)
 
 
 class WithdrawalIn(BaseModel):

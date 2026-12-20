@@ -81,3 +81,22 @@ def test_api_can_live_under_a_prefix(db_sessionmaker, monkeypatch, tmp_path):
         (tmp_path / "media").mkdir(exist_ok=True)
         (tmp_path / "media" / "a.jpg").write_bytes(b"x")
         assert c.get("/api/media/a.jpg").status_code == 200
+
+
+def test_tick_removes_direct_uploads_nobody_claimed(client, cron, clock):
+    """Envio direto ao Blob que não virou anexo (aba fechada, abuso) não fica guardado para sempre."""
+    import os
+
+    from app.storage import get_storage
+
+    storage = get_storage()
+    storage.put("incoming/7/velho.mp4", b"x", private=True, content_type="video/mp4")
+    storage.put("incoming/7/novo.mp4", b"x", private=True, content_type="video/mp4")
+    root = settings.private_media_dir
+    for name, age in (("velho.mp4", timedelta(hours=2)), ("novo.mp4", timedelta(minutes=10))):
+        t = (clock.now - age).timestamp()
+        os.utime(root / "incoming" / "7" / name, (t, t))
+    r = client.post("/tasks/tick", headers=cron)
+    assert r.status_code == 200 and r.json()["swept_uploads"] == 1
+    assert storage.get("incoming/7/velho.mp4", private=True) is None
+    assert storage.get("incoming/7/novo.mp4", private=True) == b"x"

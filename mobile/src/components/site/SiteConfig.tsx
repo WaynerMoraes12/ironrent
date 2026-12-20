@@ -8,6 +8,7 @@ import { DEFAULT_TIERS } from '@/lib/simulator';
 export const FALLBACK_CONFIG: SiteConfig = {
   tiers: DEFAULT_TIERS,
   demo: false,
+  demo_login: null,
   payments: 'simulated',
   test_payments: true,
   upload_mode: 'multipart',

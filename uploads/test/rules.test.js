@@ -21,6 +21,10 @@ test('API fora do ar não libera envio', async () => {
   await rejects(authorize('Bearer bom', async () => ({ status: 500, json: async () => ({}) })), 503);
 });
 
+test('muitos envios seguidos: 429 com a mensagem da API', async () => {
+  await rejects(authorize('Bearer bom', async () => ({ status: 429, json: async () => ({ detail: 'Muitas tentativas' }) })), 429);
+});
+
 test('login válido devolve o id do usuário', async () => {
   assert.equal(await authorize('Bearer bom', meOk), 7);
 });

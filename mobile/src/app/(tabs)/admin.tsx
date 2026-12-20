@@ -7,11 +7,12 @@ import { useAuth } from '@/auth/AuthContext';
 import { ChargeContestCard } from '@/components/admin/ChargeContestCard';
 import { DisputeCard } from '@/components/admin/DisputeCard';
 import { LeadsPanel } from '@/components/admin/LeadsPanel';
+import { MoneyPanel } from '@/components/admin/MoneyPanel';
 import { PhotoReviewCard } from '@/components/admin/PhotoReviewCard';
 import { ReviewCard } from '@/components/admin/ReviewCard';
 import { Choice, Empty, ErrorText, Loading, Notice, RequireAuth, Screen, T } from '@/components/ui';
 
-type View = 'fila' | 'fotos' | 'disputas' | 'contatos';
+type View = 'fila' | 'fotos' | 'disputas' | 'dinheiro' | 'contatos';
 
 export default function AdminTab() {
   return (
@@ -68,6 +69,7 @@ function Inner() {
           { value: 'fila', label: `Anúncios em análise (${queue.length})` },
           { value: 'fotos', label: `Fotos novas (${photos.length})` },
           { value: 'disputas', label: `Disputas (${disputes.length})` },
+          { value: 'dinheiro', label: 'Dinheiro travado' },
           { value: 'contatos', label: 'Contatos do site' },
         ]}
       />
@@ -76,6 +78,8 @@ function Inner() {
 
       {view === 'contatos' ? (
         <LeadsPanel />
+      ) : view === 'dinheiro' ? (
+        <MoneyPanel onDone={setMessage} />
       ) : view === 'fila' ? (
         queue.length ? (
           queue.map((eq) => <ReviewCard key={eq.id} eq={eq} onDone={done} />)

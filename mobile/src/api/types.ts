@@ -37,12 +37,16 @@ export interface Profile {
   cpf_cnpj?: string | null;
   pix_key?: string | null;
   pix_key_type?: User['pix_key_type'];
+  /** Obrigatória quando a chave Pix muda. */
+  current_password?: string;
 }
 
 /** Configuração pública da operação (GET /config). */
 export interface SiteConfig {
   tiers: { name: SizeClass; max_value_cents: number | null; fee_bps: number }[];
   demo: boolean;
+  /** Só fora de produção: a senha das contas de exemplo, para a dica na tela de entrar. */
+  demo_login: { password: string } | null;
   payments: 'simulated' | 'asaas';
   test_payments: boolean;
   upload_mode: 'multipart' | 'blob';
@@ -95,12 +99,28 @@ export interface Payout {
   id: number;
   kind: 'SAQUE' | 'MULTA';
   amount_cents: number;
-  status: 'AGUARDANDO_CHAVE' | 'PENDENTE' | 'CONCLUIDO' | 'FALHOU';
+  status: 'AGUARDANDO_CHAVE' | 'FILA' | 'PENDENTE' | 'CONCLUIDO' | 'FALHOU';
   pix_key: string | null;
   fail_reason: string | null;
   booking_id: number | null;
   created_at: string;
   done_at: string | null;
+}
+
+/** Moderação: transferência parada, com quem recebe. */
+export interface AdminPayout extends Payout {
+  user_email: string;
+  user_name: string;
+}
+
+/** Moderação: cobrança depois da locação que o cliente ainda não pagou. */
+export interface AdminCharge {
+  id: number;
+  booking_id: number;
+  kind: 'DIARIAS_EXTRAS' | 'DANO';
+  amount_cents: number;
+  status: string;
+  created_at: string;
 }
 
 export interface Media {

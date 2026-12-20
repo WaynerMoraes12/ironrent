@@ -11,7 +11,7 @@ from ..models import Booking, Equipment, User
 from ..presenters import booking_out
 from ..ratelimit import by_user
 from ..schemas import BalanceOut, BookingIn, BookingOut, PayIn
-from ..services import availability, ledger
+from ..services import availability, ledger, payouts
 from ..services import booking as svc
 from ..config import settings
 from ..terms import TERM_TEXT, TERM_VERSION, TEST_NOTE
@@ -96,7 +96,9 @@ def register_return(
     booking_id: int, data: ReturnIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)
 ):
     b = svc.get_visible(db, booking_id, user)
-    return booking_out(svc.register_return(db, b, user, data.items, data.returned_date, now))
+    out = booking_out(svc.register_return(db, b, user, data.items, data.returned_date, now))
+    payouts.dispatch_queued(db, now)  # multa liberada vai ao cliente
+    return out
 
 
 @router.post(
@@ -136,7 +138,9 @@ def damage_photo(
 
 @router.post("/bookings/{booking_id}/damage/accept", response_model=BookingOut)
 def accept_damage(booking_id: int, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
-    return booking_out(svc.accept_damage(db, svc.get_visible(db, booking_id, user), user, now))
+    out = booking_out(svc.accept_damage(db, svc.get_visible(db, booking_id, user), user, now))
+    payouts.dispatch_queued(db, now)  # multa liberada vai ao cliente
+    return out
 
 
 @router.post("/bookings/{booking_id}/damage/contest", response_model=BookingOut)

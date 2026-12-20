@@ -7,7 +7,7 @@ const UUID = '3f2b8c1e9a7d4e6fb0c2d4e6f8a0b2c4';
 const TOKEN = 'vercel_blob_rw_abcdefghijklmnop_segredosegredosegredo123';
 const calls = [];
 const fakeFetch = async (url, init) => {
-  calls.push({ url: String(url), auth: init?.headers?.authorization });
+  calls.push({ url: String(url), method: init?.method, auth: init?.headers?.authorization });
   return init?.headers?.authorization === 'Bearer bom'
     ? new Response(JSON.stringify({ id: 7 }), { status: 200 })
     : new Response('{}', { status: 401 });
@@ -29,7 +29,8 @@ test('gera o token para o próprio envio e confere o login na API', async () => 
   const out = await res.json();
   assert.equal(out.type, 'blob.generate-client-token');
   assert.match(out.clientToken, /^vercel_blob_client_/);
-  assert.equal(calls.at(-1).url, 'https://site.test/api/me');
+  assert.equal(calls.at(-1).url, 'https://site.test/api/uploads/authorize');
+  assert.equal(calls.at(-1).method, 'POST');
 });
 
 test('sem login: 401 e nenhum token', async () => {

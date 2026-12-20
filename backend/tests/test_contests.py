@@ -190,7 +190,7 @@ def _use(monkeypatch, spy):
 
 def _customer_pix(client, customer):
     """A multa chega ao cliente por PIX: sem chave, ela espera."""
-    r = client.patch("/me", headers=auth(customer), json={"pix_key": "52998224725", "pix_key_type": "CPF"})
+    r = client.patch("/me", headers=auth(customer), json={"pix_key": "52998224725", "pix_key_type": "CPF", "current_password": "senha-forte"})
     assert r.status_code == 200, r.text
 
 

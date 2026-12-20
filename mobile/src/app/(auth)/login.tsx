@@ -3,11 +3,13 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
+import { useSiteConfig } from '@/components/site/SiteConfig';
 import { Button, ErrorText, Field, Notice, Screen, T } from '@/components/ui';
 import { colors, fonts, space } from '@/theme';
 
 export default function Login() {
   const { signIn } = useAuth();
+  const { demo_login } = useSiteConfig();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -44,12 +46,14 @@ export default function Login() {
           <T v="small">Ainda não tem conta? Criar conta</T>
         </Link>
       </View>
-      <Notice title="Contas de demonstração">
-        <T v="small">Senha de todas: demo1234</T>
-        <T v="small" selectable>cliente1@ironrent.dev (cliente)</T>
-        <T v="small" selectable>locadora1@ironrent.dev (locador)</T>
-        <T v="small" selectable>admin@ironrent.dev (administração)</T>
-      </Notice>
+      {demo_login ? (
+        <Notice title="Contas de demonstração">
+          <T v="small" selectable>Senha de todas: {demo_login.password}</T>
+          <T v="small" selectable>cliente1@ironrent.dev (cliente)</T>
+          <T v="small" selectable>locadora1@ironrent.dev (locador)</T>
+          <T v="small" selectable>admin@ironrent.dev (administração)</T>
+        </Notice>
+      ) : null}
     </Screen>
   );
 }

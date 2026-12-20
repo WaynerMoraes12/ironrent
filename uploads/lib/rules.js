@@ -33,8 +33,8 @@ export class UploadError extends Error {
 }
 
 /**
- * Confere o login perguntando à própria API (GET /me), que também recusa sessão encerrada
- * (troca de senha). Devolve o id do usuário.
+ * Confere o login perguntando à própria API (POST /uploads/authorize), que também recusa sessão
+ * encerrada (troca de senha) e conta no limite de envios do usuário. Devolve o id do usuário.
  * fetchMe(authorization) → { status, json() }.
  */
 export async function authorize(authorization, fetchMe) {
@@ -46,6 +46,7 @@ export async function authorize(authorization, fetchMe) {
     throw new UploadError(503, 'Não foi possível conferir seu login agora. Tente de novo em instantes.');
   }
   if (res.status === 401 || res.status === 403) throw new UploadError(401, 'Sua sessão terminou. Entre de novo para enviar arquivos.');
+  if (res.status === 429) throw new UploadError(429, 'Muitos envios em pouco tempo. Espere um minuto e tente de novo.');
   if (res.status !== 200) throw new UploadError(503, 'Não foi possível conferir seu login agora. Tente de novo em instantes.');
   const me = await res.json();
   if (!Number.isInteger(me?.id)) throw new UploadError(503, 'Não foi possível conferir seu login agora. Tente de novo em instantes.');

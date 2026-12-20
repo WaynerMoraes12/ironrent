@@ -36,6 +36,12 @@ def record_damage(db: Session, booking: Booking, amount: int, owner_id: int, ava
     _add(db, booking, owner_id, "DAMAGE_CREDIT", amount, available=available)
 
 
+def waive_damage(db: Session, booking: Booking, amount: int, owner_id: int) -> None:
+    """Dano cobrado por link e nunca pago, perdoado pelo admin: desfaz a dívida do cliente e o crédito do locador."""
+    _add(db, booking, booking.customer_id, "DAMAGE_CHARGE", amount)
+    _add(db, booking, owner_id, "DAMAGE_CREDIT", -amount, available=False)
+
+
 def release_payouts(db: Session, booking: Booking) -> None:
     db.execute(
         update(LedgerEntry)

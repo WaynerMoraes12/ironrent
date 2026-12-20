@@ -1,12 +1,14 @@
 """Tarefas periódicas, chamadas pelo agendamento da Vercel (cabeçalho Authorization: Bearer $CRON_SECRET).
 
 Vencem pré-reservas (cancelando a cobrança no gateway), encerram prazos de contestação
-(liberando repasses) e limpam tentativas antigas do limite de requisições.
+(liberando repasses), enviam PIX da fila, apagam envios diretos ao Blob abandonados e limpam
+tentativas antigas do limite de requisições.
 """
 
 from __future__ import annotations
 
 import hmac
+import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
@@ -16,8 +18,11 @@ from .. import ratelimit
 from ..config import settings
 from ..deps import get_db, get_now
 from ..services import booking as svc
+from ..services import media, payouts
+from ..storage import BlobError
 
 router = APIRouter(tags=["tarefas"])
+log = logging.getLogger(__name__)
 
 
 def _authorized(authorization: str | None = Header(default=None)) -> None:
@@ -30,5 +35,11 @@ def _authorized(authorization: str | None = Header(default=None)) -> None:
 def tick(db: Session = Depends(get_db), now: datetime = Depends(get_now)) -> dict:
     expired = svc.expire_holds(db, now)
     svc.settle_contest_windows(db, now)
+    sent = payouts.dispatch_queued(db, now)
     swept = ratelimit.sweep(db, now)
-    return {"expired_holds": expired, "swept_attempts": swept}
+    try:
+        uploads = media.sweep_incoming(now)
+    except BlobError as exc:  # o resto da tarefa já foi feito; a limpeza tenta de novo em 15 min
+        log.warning("limpeza de incoming/ falhou: %s", exc)
+        uploads = 0
+    return {"expired_holds": expired, "sent_payouts": sent, "swept_attempts": swept, "swept_uploads": uploads}

@@ -15,6 +15,7 @@ const PAYOUT_LABEL: Record<Payout['status'], [string, 'ok' | 'warn' | 'bad' | 'n
   CONCLUIDO: ['Concluído', 'ok'],
   PENDENTE: ['Em andamento', 'warn'],
   AGUARDANDO_CHAVE: ['Esperando sua chave Pix', 'warn'],
+  FILA: ['Em andamento', 'warn'],
   FALHOU: ['Não concluído', 'bad'],
 };
 
@@ -60,9 +61,16 @@ function ProfileForm({ user }: { user: User }) {
   const [doc, setDoc] = useState(formatCpfCnpj(user.cpf_cnpj ?? ''));
   const [pixKind, setPixKind] = useState<PixKind>(user.pix_key_type ?? 'CPF');
   const [pix, setPix] = useState(user.pix_key ?? '');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+
+  const pixCheck = pix.trim() ? normalizePix(pix, pixKind) : null;
+  const pixKey = pixCheck && !pixCheck.error ? pixCheck.key : null;
+  const pixChanged = pix.trim()
+    ? !pixCheck?.error && (pixKey !== user.pix_key || pixKind !== user.pix_key_type)
+    : user.pix_key != null;
 
   async function save() {
     setError(null);
@@ -71,18 +79,20 @@ function ProfileForm({ user }: { user: User }) {
     const phoneNorm = phone.trim() ? normalizePhone(phone) : null;
     if (phone.trim() && !phoneNorm) return setError('Confira o telefone, com DDD.');
     if (doc.trim() && !validCpfCnpj(doc)) return setError('CPF ou CNPJ inválido. Confira os números.');
-    const pixNorm = pix.trim() ? normalizePix(pix, pixKind) : null;
-    if (pixNorm?.error) return setError(`Chave Pix: ${pixNorm.error}`);
+    if (pixCheck?.error) return setError(`Chave Pix: ${pixCheck.error}`);
+    if (pixChanged && !password) return setError('Digite sua senha atual para trocar a chave Pix.');
     setBusy(true);
     try {
       const u = await api.updateProfile({
         name: name.trim(),
         phone: phoneNorm,
         cpf_cnpj: doc.trim() ? doc : null,
-        pix_key: pixNorm ? pixNorm.key : null,
-        pix_key_type: pixNorm ? pixKind : null,
+        ...(pixChanged
+          ? { pix_key: pixKey, pix_key_type: pixKey ? pixKind : null, current_password: password }
+          : {}),
       });
       replaceUser(u);
+      setPassword('');
       setSaved(true);
     } catch (e) {
       setError((e as Error).message);
@@ -111,6 +121,16 @@ function ProfileForm({ user }: { user: User }) {
         autoCapitalize="none"
         hint="Para receber saques e valores a devolver. Use uma chave em seu nome."
       />
+      {pixChanged ? (
+        <Field
+          label="Sua senha atual"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          autoComplete="current-password"
+          hint="Pedimos a senha para trocar a chave Pix, que decide para onde vai o seu dinheiro. Avisamos por e-mail."
+        />
+      ) : null}
       <ErrorText error={error} />
       {saved ? <Notice tone="ok">Dados salvos.</Notice> : null}
       <Button label="Salvar dados" onPress={save} loading={busy} style={{ alignSelf: 'flex-start' }} />

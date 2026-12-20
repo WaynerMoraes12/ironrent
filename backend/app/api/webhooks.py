@@ -63,6 +63,8 @@ async def asaas_event(
             b = db.get(Booking, ref[1])
             if b is not None and b.payment_id in (None, payment.get("id")):
                 booking_svc.on_booking_paid(db, b, str(payment.get("id")), now)
+            elif b is not None and payment.get("id"):
+                booking_svc.on_stray_payment(db, b, str(payment.get("id")))
         elif ref and ref[0] == "charge":
             cr = db.get(ChargeRequest, ref[1])
             if cr is not None and cr.payment_id == payment.get("id"):
@@ -77,6 +79,7 @@ async def asaas_event(
         db.commit()
     except IntegrityError:  # o mesmo evento chegou em paralelo e já foi registrado
         db.rollback()
+    payouts.dispatch_queued(db, now)  # cobrança paga pode ter liberado multa ao cliente
     return {"ok": True}
 
 

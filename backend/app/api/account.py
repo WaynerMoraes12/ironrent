@@ -15,9 +15,9 @@ from ..br import normalize_phone, normalize_pix, only_digits, valid_cpf_cnpj
 from ..config import settings
 from ..deps import current_user, get_db, get_now
 from ..models import PasswordReset, Payout, User
-from ..ratelimit import by_ip
+from ..ratelimit import by_ip, by_user, check
 from ..schemas import ForgotIn, PayoutOut, ProfileIn, ResetIn, UserOut, WithdrawalIn
-from ..security import hash_password
+from ..security import hash_password, verify_password
 from ..services import payouts
 
 router = APIRouter(tags=["conta"])
@@ -25,6 +25,23 @@ router = APIRouter(tags=["conta"])
 
 def _unprocessable(msg: str) -> HTTPException:
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, msg)
+
+
+def _key_end(key: str) -> str:
+    return "•••" + key[-4:]
+
+
+def _tell_pix_change(user: User) -> None:
+    if user.pix_key:
+        what = f"Sua chave PIX agora é {user.pix_key_type} terminada em {_key_end(user.pix_key)}."
+    else:
+        what = "Sua chave PIX foi apagada. Saques e multas esperam até você cadastrar outra."
+    mail.send(
+        user.email,
+        "Sua chave PIX mudou",
+        f"Olá, {user.name}.\n\n{what}\n\nSe não foi você, troque sua senha agora em {mail.link('/esqueci-senha')} "
+        "e fale com a gente respondendo este e-mail.",
+    )
 
 
 @router.get("/me", response_model=UserOut)
@@ -38,6 +55,25 @@ def update_profile(
 ):
     sent = data.model_fields_set
     old_pix = (user.pix_key, user.pix_key_type)
+    new_pix = old_pix
+    if "pix_key" in sent or "pix_key_type" in sent:
+        key = data.pix_key if "pix_key" in sent else user.pix_key
+        kind = data.pix_key_type if "pix_key_type" in sent else user.pix_key_type
+        if not key:
+            new_pix = (None, None)
+        else:
+            if not kind:
+                raise _unprocessable("Informe o tipo da chave PIX.")
+            try:
+                new_pix = (normalize_pix(key, kind), kind)
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
+        if new_pix != old_pix:
+            # Para onde vai o dinheiro só muda com a senha: o token sozinho (sessão esquecida aberta) não basta.
+            # Conferida antes de qualquer outra mudança: check() grava a tentativa com commit.
+            check(db, "pix_password", str(user.id))
+            if not data.current_password or not verify_password(data.current_password, user.password_hash):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, "Senha atual incorreta. Ela é pedida para trocar a chave PIX.")
     if "name" in sent and data.name is not None:
         user.name = data.name.strip()
     if "phone" in sent:
@@ -49,22 +85,20 @@ def update_profile(
         if data.cpf_cnpj and not valid_cpf_cnpj(data.cpf_cnpj):
             raise _unprocessable("CPF ou CNPJ inválido. Confira os números.")
         user.cpf_cnpj = only_digits(data.cpf_cnpj) if data.cpf_cnpj else None
-    if "pix_key" in sent or "pix_key_type" in sent:
-        key = data.pix_key if "pix_key" in sent else user.pix_key
-        kind = data.pix_key_type if "pix_key_type" in sent else user.pix_key_type
-        if not key:
-            user.pix_key, user.pix_key_type = None, None
-        else:
-            if not kind:
-                raise _unprocessable("Informe o tipo da chave PIX.")
-            try:
-                user.pix_key, user.pix_key_type = normalize_pix(key, kind), kind
-            except ValueError as exc:
-                raise _unprocessable(str(exc)) from exc
+    user.pix_key, user.pix_key_type = new_pix
     db.commit()
-    if user.pix_key and (user.pix_key, user.pix_key_type) != old_pix:
-        payouts.retry_waiting(db, user, now)  # multa que esperava a chave PIX sai agora
+    if (user.pix_key, user.pix_key_type) != old_pix:
+        _tell_pix_change(user)
+        if user.pix_key:
+            payouts.retry_waiting(db, user, now)  # multa que esperava a chave PIX sai agora
     return user
+
+
+@router.post("/uploads/authorize", dependencies=[Depends(by_user("upload"))])
+def authorize_upload(user: User = Depends(current_user)):
+    """Chamada pelo serviço de envio direto ao Blob antes de cada token: confere o login e conta no limite
+    de envios do usuário (o mesmo das rotas de anexo)."""
+    return {"id": user.id}
 
 
 @router.get("/me/withdrawals", response_model=list[PayoutOut])

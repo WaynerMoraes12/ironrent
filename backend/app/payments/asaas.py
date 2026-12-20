@@ -26,6 +26,9 @@ BASE_URLS = {"sandbox": "https://api-sandbox.asaas.com/v3", "production": "https
 _TRANSFER_STATUS = {"DONE": "CONCLUIDO", "FAILED": "FALHOU", "CANCELLED": "FALHOU"}
 
 
+_BILLING = {"PIX": "PIX", "CARTAO": "CREDIT_CARD"}
+
+
 class AsaasError(Exception):
     """definite: o Asaas recusou com clareza (4xx). Sem resposta ou erro do lado deles, não se sabe se valeu."""
 
@@ -94,7 +97,8 @@ class AsaasProvider:
         try:
             customer_id = self._customer_id(customer)
             p = self._call("POST", "/payments", json={
-                "customer": customer_id, "billingType": "UNDEFINED", "value": _reais(amount_cents),
+                # Locação: só Pix ou cartão (boleto leva dias e perde a pré-reserva de 30 min).
+                "customer": customer_id, "billingType": _BILLING.get(method or "", "UNDEFINED"), "value": _reais(amount_cents),
                 "dueDate": self._today().isoformat(), "description": description[:500], "externalReference": ref,
             })
         except AsaasError as exc:
