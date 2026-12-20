@@ -25,7 +25,15 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.terracota,
         tabBarInactiveTintColor: colors.apagado,
-        tabBarStyle: siteHeader ? { display: 'none' } : { backgroundColor: colors.superficie, borderTopColor: colors.linha },
+        tabBarStyle: siteHeader
+          ? { display: 'none' }
+          : {
+              backgroundColor: colors.superficie,
+              borderTopColor: colors.linha,
+              borderTopWidth: 1,
+              height: Platform.OS === 'web' ? 64 : undefined,
+            },
+        tabBarItemStyle: { paddingVertical: 4 },
         tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 12 },
       }}>
       <Tabs.Screen name="buscar" options={{ title: 'Buscar', tabBarIcon: icon('⌕') }} />

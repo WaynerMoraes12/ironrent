@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { api } from '@/api/client';
 import { Seo } from '@/components/site/SitePage';
-import { Button, ErrorText, Field, Notice, Screen, T } from '@/components/ui';
+import { Button, Card, ErrorText, Field, Notice, PageTitle, Screen } from '@/components/ui';
 
 export default function RedefinirSenha() {
   const { token } = useLocalSearchParams<{ token?: string }>();
@@ -32,7 +32,7 @@ export default function RedefinirSenha() {
   return (
     <Screen maxWidth={480}>
       <Seo title="Nova senha" description="Crie uma senha nova para sua conta IronRent." path="/redefinir-senha" />
-      <T v="title">Criar senha nova</T>
+      <PageTitle title="Criar senha nova" />
       {!token ? (
         <Notice tone="bad">Este link está incompleto. Peça um novo em “Esqueci minha senha”.</Notice>
       ) : done ? (
@@ -41,12 +41,19 @@ export default function RedefinirSenha() {
           <Button label="Entrar" onPress={() => router.replace('/login')} />
         </>
       ) : (
-        <>
+        <Card>
           <Field label="Senha nova" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
-          <Field label="Repita a senha nova" value={again} onChangeText={setAgain} secureTextEntry autoComplete="new-password" onSubmitEditing={save} />
+          <Field
+            label="Repita a senha nova"
+            value={again}
+            onChangeText={setAgain}
+            secureTextEntry
+            autoComplete="new-password"
+            onSubmitEditing={save}
+          />
           <ErrorText error={error} />
           <Button label="Salvar senha nova" onPress={save} loading={busy} />
-        </>
+        </Card>
       )}
     </Screen>
   );

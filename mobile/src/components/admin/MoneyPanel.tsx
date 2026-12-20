@@ -49,7 +49,11 @@ export function MoneyPanel({ onDone }: { onDone: (msg: string) => void }) {
       <T v="small">Enquanto uma cobrança está aberta, o repasse da locação fica retido. Encerre só depois de tentar falar com o cliente.</T>
       {charges.length ? (
         charges.map((c) => (
-          <ChargeCard key={c.id} c={c} onWaive={() => run(() => api.waiveCharge(c.id), `Cobrança da locação #${c.booking_id} encerrada.`)} />
+          <ChargeCard
+            key={c.id}
+            c={c}
+            onWaive={() => run(() => api.waiveCharge(c.id), `Cobrança da locação #${c.booking_id} encerrada.`)}
+          />
         ))
       ) : (
         <Empty title="Nenhuma cobrança aberta" />
@@ -62,7 +66,10 @@ export function MoneyPanel({ onDone }: { onDone: (msg: string) => void }) {
             key={p.id}
             p={p}
             onSettle={(done, reason) =>
-              run(() => api.settlePayout(p.id, done, reason), done ? 'Transferência marcada como concluída.' : 'Transferência marcada como não concluída.')
+              run(
+                () => api.settlePayout(p.id, done, reason),
+                done ? 'Transferência marcada como concluída.' : 'Transferência marcada como não concluída.',
+              )
             }
           />
         ))
@@ -128,7 +135,14 @@ function PayoutCard({ p, onSettle }: { p: AdminPayout; onSettle: (done: boolean,
 }
 
 const styles = StyleSheet.create({
-  card: { gap: space(2), padding: space(4), borderRadius: radius.lg, backgroundColor: colors.superficie, borderWidth: 1, borderColor: colors.linha },
+  card: {
+    gap: space(2.5),
+    padding: space(5),
+    borderRadius: radius.lg,
+    backgroundColor: colors.superficie,
+    borderWidth: 1,
+    borderColor: colors.linha,
+  },
   head: { flexDirection: 'row', alignItems: 'center', gap: space(2), flexWrap: 'wrap' },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(1) },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(2), paddingTop: space(3), borderTopWidth: 1, borderTopColor: colors.linha },
 });

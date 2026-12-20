@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { OWNER_STEPS, RENTER_STEPS } from '@/components/site/content';
-import { H1, H2, P, Prose, SitePage } from '@/components/site/SitePage';
+import { H2, P, PageHero, Prose, SitePage } from '@/components/site/SitePage';
 import { Button } from '@/components/ui';
 import { colors, fonts, space } from '@/theme';
 
@@ -40,13 +40,16 @@ export default function ComoFunciona() {
       title="Como funciona o aluguel de máquinas no IronRent"
       description="Pré-reserva, pagamento retido até a devolução, cancelamento, diárias extras e laudo de dano com contestação: as regras do IronRent para quem aluga e para quem anuncia."
       path="/como-funciona">
+      <PageHero
+        title="Como funciona"
+        intro="O IronRent liga quem precisa de uma máquina pesada a quem tem uma parada. O pagamento passa pelo site, e as regras abaixo valem para todos."
+      />
       <Prose>
-        <H1>Como funciona</H1>
-        <P>O IronRent liga quem precisa de uma máquina pesada a quem tem uma parada. O pagamento passa pelo site, e as regras abaixo valem para todos.</P>
 
         <H2>Para quem aluga</H2>
         <Steps items={RENTER_STEPS} />
 
+        <View style={styles.gapTop} />
         <H2>As regras</H2>
         {RULES.map((r) => (
           <View key={r.title} style={styles.rule}>
@@ -55,6 +58,7 @@ export default function ComoFunciona() {
           </View>
         ))}
 
+        <View style={styles.gapTop} />
         <H2>Para quem anuncia</H2>
         <Steps items={OWNER_STEPS} />
 
@@ -84,9 +88,19 @@ function Steps({ items }: { items: { title: string; text: string }[] }) {
 }
 
 const styles = StyleSheet.create({
-  rule: { gap: space(1), borderLeftWidth: 3, borderLeftColor: colors.terracota, paddingLeft: space(4) },
+  rule: {
+    gap: space(1.5),
+    backgroundColor: colors.superficie,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    borderLeftWidth: 5,
+    borderLeftColor: colors.terracota,
+    borderRadius: 10,
+    padding: space(5),
+  },
   ruleTitle: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 24, color: colors.carvao },
-  step: { flexDirection: 'row', gap: space(4) },
-  num: { fontFamily: fonts.black, fontSize: 32, lineHeight: 36, color: colors.terracota, width: 28 },
+  step: { flexDirection: 'row', gap: space(5) },
+  num: { fontFamily: fonts.displayBlack, fontSize: 52, lineHeight: 52, color: colors.terracota, width: 36 },
+  gapTop: { height: space(8) },
   cta: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3), marginTop: space(4) },
 });

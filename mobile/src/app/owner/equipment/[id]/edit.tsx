@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { api } from '@/api/client';
 import type { Equipment } from '@/api/types';
 import { EquipmentForm } from '@/components/EquipmentForm';
-import { ErrorText, Loading, RequireAuth, Screen } from '@/components/ui';
+import { BackLink } from '@/components/BackLink';
+import { ErrorText, Loading, PageTitle, RequireAuth, Screen } from '@/components/ui';
 
 export default function EditEquipmentScreen() {
   return (
@@ -31,11 +32,20 @@ function EditInner() {
     };
   }, [id]);
 
-  if (!eq) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
+  if (!eq)
+    return error ? (
+      <Screen>
+        <ErrorText error={error} />
+      </Screen>
+    ) : (
+      <Loading />
+    );
 
   return (
     <Screen>
       <Stack.Screen options={{ title: 'Editar anúncio' }} />
+      <BackLink href={`/owner/equipment/${eq.id}`} label={eq.name} />
+      <PageTitle title="Editar anúncio" subtitle={eq.name} />
       <EquipmentForm
         initial={eq}
         submitLabel="Salvar alterações"

@@ -15,6 +15,6 @@ export function VideoProof({ url }: { url: string }) {
 }
 
 const styles = StyleSheet.create({
-  frame: { borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.carvao, aspectRatio: 16 / 9 },
+  frame: { borderRadius: radius.lg, overflow: 'hidden', backgroundColor: colors.barro, aspectRatio: 16 / 9, borderWidth: 1, borderColor: colors.linha },
   video: { width: '100%', height: '100%' },
 });

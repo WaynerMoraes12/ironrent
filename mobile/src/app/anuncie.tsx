@@ -6,7 +6,7 @@ import { OWNER_STEPS } from '@/components/site/content';
 import { Faq } from '@/components/site/Faq';
 import { LeadForm } from '@/components/site/LeadForm';
 import { Simulator } from '@/components/site/Simulator';
-import { Band, H1, H2, P, SitePage } from '@/components/site/SitePage';
+import { Band, H2, P, PageHero, SitePage } from '@/components/site/SitePage';
 import { Button } from '@/components/ui';
 import { colors, fonts, space } from '@/theme';
 
@@ -28,17 +28,14 @@ export default function Anuncie() {
       title="Anuncie sua máquina pesada para alugar"
       description="Ganhe com a máquina parada: anuncie retroescavadeira, escavadeira e outras máquinas sem mensalidade. O cliente paga no site e você recebe por Pix depois da devolução."
       path="/anuncie">
-      <Band>
-        <H1>Sua máquina parada pode estar rendendo.</H1>
-        <P>
-          Anuncie no IronRent sem mensalidade. Quem precisa de máquina perto da obra encontra a sua, paga no site, e você recebe por Pix depois da
-          devolução.
-        </P>
+      <PageHero
+        title="Sua máquina parada pode estar rendendo."
+        intro="Anuncie no IronRent sem mensalidade. Quem precisa de máquina perto da obra encontra a sua, paga no site, e você recebe por Pix depois da devolução.">
         <View style={styles.row}>
           <Button label="Cadastrar minha máquina" onPress={start} />
         </View>
-      </Band>
-      <Band tone="barro">
+      </PageHero>
+      <Band tone="ferro">
         <H2 light>Quanto você recebe</H2>
         <Simulator />
       </Band>
@@ -47,7 +44,10 @@ export default function Anuncie() {
         <View style={styles.grid}>
           {OWNER_STEPS.map((s, i) => (
             <View key={s.title} style={styles.step}>
-              <Text style={styles.num}>{i + 1}</Text>
+              <View style={styles.stepTop}>
+                <Text style={styles.num}>{i + 1}</Text>
+                <View style={styles.stepRule} />
+              </View>
               <Text style={styles.title}>{s.title}</Text>
               <Text style={styles.text}>{s.text}</Text>
             </View>
@@ -56,10 +56,10 @@ export default function Anuncie() {
         <H2>O que você precisa ter em mãos</H2>
         <View style={{ gap: space(2) }}>
           {NEEDS.map((n) => (
-            <Text key={n} style={styles.item}>
-              <Text style={{ color: colors.terracota }}>■ </Text>
-              {n}
-            </Text>
+            <View key={n} style={styles.itemRow}>
+              <View style={styles.mark} />
+              <Text style={styles.item}>{n}</Text>
+            </View>
           ))}
         </View>
       </Band>
@@ -77,11 +77,15 @@ export default function Anuncie() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3) },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space(8) },
-  step: { flexBasis: 260, flexGrow: 1, gap: space(2) },
-  num: { fontFamily: fonts.black, fontSize: 44, lineHeight: 48, color: colors.terracota },
-  title: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 24, color: colors.carvao },
-  text: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 23, color: colors.apagado },
-  item: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 25, color: colors.carvao, maxWidth: 760 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3), marginTop: space(2) },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space(10) },
+  step: { flexBasis: 260, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: space(2.5) },
+  stepTop: { flexDirection: 'row', alignItems: 'center', gap: space(4) },
+  stepRule: { flex: 1, height: 2, backgroundColor: colors.linhaForte },
+  num: { fontFamily: fonts.displayBlack, fontSize: 72, lineHeight: 72, color: colors.terracota },
+  title: { fontFamily: fonts.bold, fontSize: 19, lineHeight: 25, color: colors.carvao },
+  text: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 25, color: colors.apagado },
+  itemRow: { flexDirection: 'row', gap: space(4), maxWidth: 780 },
+  mark: { width: 12, height: 12, backgroundColor: colors.terracota, marginTop: 7, transform: [{ skewX: '-12deg' }] },
+  item: { flex: 1, fontFamily: fonts.regular, fontSize: 17, lineHeight: 26, color: colors.carvao },
 });

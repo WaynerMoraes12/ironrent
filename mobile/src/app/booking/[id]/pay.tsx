@@ -1,14 +1,28 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Linking, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/api/client';
 import type { Booking } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { useSiteConfig } from '@/components/site/SiteConfig';
-import { Button, Choice, DemoBanner, ErrorText, Field, Loading, RequireAuth, Row, Screen, T } from '@/components/ui';
+import {
+  Button,
+  Card,
+  Choice,
+  DemoBanner,
+  ErrorText,
+  Field,
+  Loading,
+  PageTitle,
+  Plate,
+  PlateValue,
+  RequireAuth,
+  Screen,
+  T,
+} from '@/components/ui';
 import { dateRange, money } from '@/lib/format';
-import { space } from '@/theme';
+import { colors, fonts, space } from '@/theme';
 
 function useCountdown(expiresAt: string | null) {
   const [now, setNow] = useState(() => Date.now());
@@ -44,10 +58,20 @@ function PayInner() {
   const { user } = useAuth();
 
   useEffect(() => {
-    api.booking(Number(id)).then(setB).catch((e) => setError((e as Error).message));
+    api
+      .booking(Number(id))
+      .then(setB)
+      .catch((e) => setError((e as Error).message));
   }, [id]);
 
-  if (!b) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
+  if (!b)
+    return error ? (
+      <Screen>
+        <ErrorText error={error} />
+      </Screen>
+    ) : (
+      <Loading />
+    );
 
   async function pay() {
     setBusy(true);
@@ -66,7 +90,7 @@ function PayInner() {
     return (
       <Screen>
         <Stack.Screen options={{ title: 'Pagamento' }} />
-        <T v="title">Esta locação não está aguardando pagamento.</T>
+        <PageTitle title="Esta locação não está aguardando pagamento." />
         <Button label="Ver locação" onPress={() => router.replace(`/booking/${b.id}`)} />
       </Screen>
     );
@@ -105,14 +129,7 @@ function PayInner() {
       <Screen maxWidth={520}>
         <Stack.Screen options={{ title: 'Pagamento' }} />
         <DemoBanner />
-        <T v="title">{b.equipment_name}</T>
-        <T v="body">
-          {dateRange(b.start_date, b.end_date)}, {b.units} unidade(s).
-        </T>
-        <Row label="Total" value={money(b.subtotal_cents)} strong />
-        {countdown ? (
-          <T v="small">{countdown.expired ? 'A pré-reserva expirou. Faça uma nova reserva.' : `A máquina está segura por mais ${countdown.text}.`}</T>
-        ) : null}
+        <PaySummary b={b} countdown={countdown} />
         {!user?.cpf_cnpj ? (
           <>
             <T v="body">Para emitir a cobrança, precisamos do seu CPF ou CNPJ.</T>
@@ -121,8 +138,8 @@ function PayInner() {
         ) : (
           <>
             <T v="small">
-              O pagamento abre na página segura do Asaas, o processador de pagamentos do IronRent. Escolha Pix ou cartão. O valor fica retido até a
-              devolução da máquina.
+              O pagamento abre na página segura do Asaas, o processador de pagamentos do IronRent. Escolha Pix ou cartão. O valor fica
+              retido até a devolução da máquina.
             </T>
             <ErrorText error={error} />
             <Button
@@ -142,45 +159,61 @@ function PayInner() {
     <Screen maxWidth={520}>
       <Stack.Screen options={{ title: 'Pagamento' }} />
       <DemoBanner />
-      <T v="title">{b.equipment_name}</T>
-      <T v="body">
-        {dateRange(b.start_date, b.end_date)}, {b.units} unidade(s).
-      </T>
-      <Row label="Total" value={money(b.subtotal_cents)} strong />
-      {countdown ? (
-        <T v="small">{countdown.expired ? 'A pré-reserva expirou. Faça uma nova reserva.' : `A máquina está segura por mais ${countdown.text}.`}</T>
-      ) : null}
+      <PaySummary b={b} countdown={countdown} />
 
-      <Choice
-        label="Forma de pagamento"
-        value={method}
-        onChange={setMethod}
-        options={[
-          { value: 'PIX', label: 'Pix' },
-          { value: 'CARTAO', label: 'Cartão de crédito' },
-        ]}
-      />
-      {method === 'CARTAO' ? (
-        <View style={{ gap: space(1) }}>
-          <Field
-            label="Número do cartão"
-            value={card}
-            onChangeText={setCard}
-            keyboardType="number-pad"
-            placeholder="4242 4242 4242 4242"
-            hint="Simulado: qualquer número aprova, menos 4000 0000 0000 0002."
-          />
-        </View>
-      ) : (
-        <T v="small">No Pix simulado, o pagamento é aprovado na hora.</T>
-      )}
-      <ErrorText error={error} />
-      <Button
-        label={`Pagar ${money(b.subtotal_cents)}`}
-        onPress={pay}
-        loading={busy}
-        disabled={countdown?.expired || (method === 'CARTAO' && card.replace(/\D/g, '').length < 12)}
-      />
+      <Card style={{ gap: space(4) }}>
+        <Choice
+          label="Forma de pagamento"
+          value={method}
+          onChange={setMethod}
+          options={[
+            { value: 'PIX', label: 'Pix' },
+            { value: 'CARTAO', label: 'Cartão de crédito' },
+          ]}
+        />
+        {method === 'CARTAO' ? (
+          <View style={{ gap: space(1) }}>
+            <Field
+              label="Número do cartão"
+              value={card}
+              onChangeText={setCard}
+              keyboardType="number-pad"
+              placeholder="4242 4242 4242 4242"
+              hint="Simulado: qualquer número aprova, menos 4000 0000 0000 0002."
+            />
+          </View>
+        ) : (
+          <T v="small">No Pix simulado, o pagamento é aprovado na hora.</T>
+        )}
+        <ErrorText error={error} />
+        <Button
+          label={`Pagar ${money(b.subtotal_cents)}`}
+          onPress={pay}
+          loading={busy}
+          disabled={countdown?.expired || (method === 'CARTAO' && card.replace(/\D/g, '').length < 12)}
+        />
+      </Card>
     </Screen>
   );
 }
+
+/** Máquina, datas e o total na plaqueta, com o tempo que a máquina ainda fica segura. */
+function PaySummary({ b, countdown }: { b: Booking; countdown: { expired: boolean; text: string } | null }) {
+  return (
+    <>
+      <PageTitle title={b.equipment_name} subtitle={`${dateRange(b.start_date, b.end_date)}, ${b.units} unidade(s).`} />
+      <Plate>
+        <PlateValue value={money(b.subtotal_cents)} label="Total" />
+        {countdown ? (
+          <Text style={[styles.countdown, countdown.expired && { color: colors.cobre }]}>
+            {countdown.expired ? 'A pré-reserva expirou. Faça uma nova reserva.' : `A máquina está segura por mais ${countdown.text}.`}
+          </Text>
+        ) : null}
+      </Plate>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  countdown: { fontFamily: fonts.semibold, fontSize: 14, color: colors.sobreEscuro, fontVariant: ['tabular-nums'] },
+});

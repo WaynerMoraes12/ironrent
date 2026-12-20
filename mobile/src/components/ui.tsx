@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -17,7 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/AuthContext';
 import { useSiteConfig } from '@/components/site/SiteConfig';
-import { colors, focusRing, fonts, radius, space, type } from '@/theme';
+import { colors, focusRing, fonts, lift, radius, space, type } from '@/theme';
 
 /* ---------- Texto ---------- */
 
@@ -89,9 +89,10 @@ export function Button({
       accessibilityState={{ disabled: off, busy: loading }}
       accessibilityHint={accessibilityHint}
       onPress={off ? undefined : onPress}
-      style={({ pressed, focused }: { pressed: boolean; focused?: boolean }) => [
+      style={({ pressed, focused, hovered }: { pressed: boolean; focused?: boolean; hovered?: boolean }) => [
         styles.button,
         buttonStyles[variant],
+        (hovered || pressed) && !off && buttonHover[variant],
         pressed && !off && styles.pressed,
         off && styles.disabled,
         focused && focusRing,
@@ -116,16 +117,25 @@ export function Field({
   labelStyle,
   ...input
 }: TextInputProps & { label: string; error?: string | null; hint?: string; style?: StyleProp<ViewStyle>; labelStyle?: StyleProp<TextStyle> }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View style={[styles.field, style]}>
       <Text style={[styles.label, labelStyle]}>{label}</Text>
       <TextInput
-        placeholderTextColor="#9C8A82"
-        style={[styles.input, !!error && styles.inputError, input.multiline && styles.multiline]}
+        placeholderTextColor="#998A82"
+        style={[styles.input, focused && styles.inputFocused, !!error && styles.inputError, input.multiline && styles.multiline]}
         accessibilityLabel={label}
         {...input}
+        onFocus={(e) => {
+          setFocused(true);
+          input.onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          input.onBlur?.(e);
+        }}
       />
-      {error ? <Text style={styles.errorText}>{error}</Text> : hint ? <Text style={type.tiny}>{hint}</Text> : null}
+      {error ? <Text style={styles.errorText}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );
 }
@@ -229,8 +239,9 @@ export function Loading() {
 export function Empty({ title, text, action }: { title: string; text?: string; action?: ReactNode }) {
   return (
     <View style={styles.empty}>
-      <T v="heading">{title}</T>
-      {text ? <T v="small" style={{ textAlign: 'center' }}>{text}</T> : null}
+      <View style={styles.emptyMark} />
+      <Text style={styles.emptyTitle}>{title}</Text>
+      {text ? <T v="body" style={{ textAlign: 'center', color: colors.apagado, maxWidth: 420 }}>{text}</T> : null}
       {action}
     </View>
   );
@@ -238,6 +249,66 @@ export function Empty({ title, text, action }: { title: string; text?: string; a
 
 export function Divider() {
   return <View style={styles.divider} />;
+}
+
+/* ---------- Estrutura das telas ---------- */
+
+/** Título da tela, na letra de placa de obra, com uma linha de apoio opcional. */
+export function PageTitle({ title, subtitle, children }: { title: string; subtitle?: string; children?: ReactNode }) {
+  return (
+    <View style={styles.pageTitle}>
+      <Text accessibilityRole="header" aria-level={1} style={styles.pageTitleText}>
+        {title}
+      </Text>
+      {subtitle ? <Text style={styles.pageSubtitle}>{subtitle}</Text> : null}
+      {children}
+    </View>
+  );
+}
+
+/** Bloco branco sobre o concreto: agrupa um assunto da tela. */
+export function Card({ children, style, title, action }: { children: ReactNode; style?: StyleProp<ViewStyle>; title?: string; action?: ReactNode }) {
+  return (
+    <View style={[styles.card, style]}>
+      {title || action ? (
+        <View style={styles.cardHead}>
+          {title ? (
+            <Text accessibilityRole="header" aria-level={2} style={styles.cardTitle}>
+              {title}
+            </Text>
+          ) : null}
+          {action}
+        </View>
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
+/**
+ * Plaqueta escura com rebites nos cantos, como a placa de identificação presa na máquina.
+ * Usada onde o número importa: preço, saldo, dados da máquina.
+ */
+export function Plate({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return (
+    <View style={[styles.plate, style]}>
+      <View style={[styles.rivet, { top: 7, left: 7 }]} />
+      <View style={[styles.rivet, { top: 7, right: 7 }]} />
+      <View style={[styles.rivet, { bottom: 7, left: 7 }]} />
+      <View style={[styles.rivet, { bottom: 7, right: 7 }]} />
+      {children}
+    </View>
+  );
+}
+
+/** Valor grande dentro da plaqueta, com o rótulo embaixo. */
+export function PlateValue({ value, label, small }: { value: string; label: string; small?: boolean }) {
+  return (
+    <View style={{ gap: 2 }}>
+      <Text style={[styles.plateValue, small && { fontSize: 26, lineHeight: 28 }]}>{value}</Text>
+      <Text style={styles.plateLabel}>{label}</Text>
+    </View>
+  );
 }
 
 /** Linha "rótulo .......... valor", usada em resumos de preço. */
@@ -284,13 +355,19 @@ export function AccountBar() {
 
 const buttonStyles: Record<ButtonVariant, ViewStyle> = {
   primary: { backgroundColor: colors.terracota, borderColor: colors.terracota },
-  secondary: { backgroundColor: colors.superficie, borderColor: colors.terracota },
-  ghost: { backgroundColor: 'transparent', borderColor: 'transparent' },
+  secondary: { backgroundColor: colors.superficie, borderColor: colors.carvao },
+  ghost: { backgroundColor: 'transparent', borderColor: 'transparent', paddingHorizontal: space(3) },
   danger: { backgroundColor: colors.erro, borderColor: colors.erro },
+};
+const buttonHover: Record<ButtonVariant, ViewStyle> = {
+  primary: { backgroundColor: colors.terracotaEscura, borderColor: colors.terracotaEscura },
+  secondary: { backgroundColor: colors.areia },
+  ghost: { backgroundColor: colors.terracotaClara },
+  danger: { backgroundColor: '#7F1F15', borderColor: '#7F1F15' },
 };
 const buttonText: Record<ButtonVariant, TextStyle> = {
   primary: { color: colors.branco },
-  secondary: { color: colors.terracota },
+  secondary: { color: colors.carvao },
   ghost: { color: colors.terracota },
   danger: { color: colors.branco },
 };
@@ -299,24 +376,25 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.areia },
   scroll: { flexGrow: 1 },
   inner: { width: '100%', alignSelf: 'center', flexGrow: 1, gap: space(4) },
-  padded: { padding: space(5) },
+  padded: { paddingHorizontal: space(5), paddingTop: space(6), paddingBottom: space(10) },
   button: {
-    minHeight: 48,
-    paddingHorizontal: space(5),
+    minHeight: 50,
+    paddingHorizontal: space(6),
     borderRadius: radius.md,
-    borderWidth: 1.5,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buttonText: { fontFamily: fonts.semibold, fontSize: 16 },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
+  buttonText: { fontFamily: fonts.bold, fontSize: 16, letterSpacing: 0.1 },
+  pressed: { transform: [{ scale: 0.985 }] },
   disabled: { opacity: 0.45 },
   field: { gap: space(1.5) },
   label: { fontFamily: fonts.semibold, fontSize: 14, color: colors.carvao },
+  hint: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: colors.apagado },
   input: {
-    minHeight: 48,
+    minHeight: 50,
     borderWidth: 1.5,
-    borderColor: colors.linha,
+    borderColor: colors.linhaForte,
     borderRadius: radius.md,
     backgroundColor: colors.superficie,
     paddingHorizontal: space(3.5),
@@ -324,28 +402,57 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.carvao,
   },
-  multiline: { minHeight: 96, paddingTop: space(3), textAlignVertical: 'top' },
+  inputFocused: { borderColor: colors.terracota, ...(focusRing ? { outlineWidth: 0 } : null) },
+  multiline: { minHeight: 104, paddingTop: space(3), textAlignVertical: 'top' },
   inputError: { borderColor: colors.erro },
-  errorText: { fontFamily: fonts.medium, fontSize: 13, color: colors.erro },
+  errorText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.erro },
   choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
   choice: {
-    paddingHorizontal: space(3.5),
-    minHeight: 40,
+    paddingHorizontal: space(4),
+    minHeight: 42,
     justifyContent: 'center',
     borderRadius: radius.md,
     borderWidth: 1.5,
-    borderColor: colors.linha,
+    borderColor: colors.linhaForte,
     backgroundColor: colors.superficie,
   },
-  choiceActive: { borderColor: colors.terracota, backgroundColor: colors.terracotaClara },
+  choiceActive: { borderColor: colors.barro, backgroundColor: colors.barro },
   choiceText: { fontFamily: fonts.medium, fontSize: 14, color: colors.carvao },
-  choiceTextActive: { color: colors.barro, fontFamily: fonts.semibold },
+  choiceTextActive: { color: colors.branco, fontFamily: fonts.semibold },
   badge: { alignSelf: 'flex-start', paddingHorizontal: space(2), paddingVertical: 3, borderRadius: radius.sm },
   badgeText: { fontFamily: fonts.semibold, fontSize: 12 },
-  notice: { padding: space(3.5), borderRadius: radius.md, borderLeftWidth: 4, gap: space(1) },
+  notice: { padding: space(4), borderRadius: radius.md, borderLeftWidth: 4, gap: space(1) },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space(8) },
-  empty: { alignItems: 'center', gap: space(2), paddingVertical: space(10), paddingHorizontal: space(4) },
+  empty: { alignItems: 'center', gap: space(2.5), paddingVertical: space(12), paddingHorizontal: space(4) },
+  emptyMark: { width: 40, height: 6, backgroundColor: colors.terracota, borderRadius: 1, marginBottom: space(2) },
+  emptyTitle: { fontFamily: fonts.display, fontSize: 28, lineHeight: 30, color: colors.barro, textAlign: 'center' },
   divider: { height: 1, backgroundColor: colors.linha },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: space(3) },
   account: { flexDirection: 'row', alignItems: 'center', gap: space(3), marginTop: 'auto', paddingTop: space(4), borderTopWidth: 1, borderTopColor: colors.linha },
+  pageTitle: { gap: space(1.5), paddingBottom: space(2) },
+  pageTitleText: { fontFamily: fonts.displayBlack, fontSize: 44, lineHeight: 46, color: colors.barro },
+  pageSubtitle: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24, color: colors.apagado, maxWidth: 560 },
+  card: {
+    backgroundColor: colors.superficie,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    padding: space(5),
+    gap: space(4),
+  },
+  cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space(3) },
+  cardTitle: { fontFamily: fonts.bold, fontSize: 19, lineHeight: 24, letterSpacing: -0.2, color: colors.carvao, flexShrink: 1 },
+  plate: {
+    backgroundColor: colors.barro,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: '#5A2C21',
+    paddingVertical: space(5),
+    paddingHorizontal: space(6),
+    gap: space(3),
+    ...lift,
+  },
+  rivet: { position: 'absolute', width: 6, height: 6, borderRadius: 3, backgroundColor: colors.cobre, opacity: 0.85 },
+  plateValue: { fontFamily: fonts.displayBlack, fontSize: 38, lineHeight: 40, color: colors.branco, fontVariant: ['tabular-nums'] },
+  plateLabel: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, color: colors.sobreEscuroApagado },
 });

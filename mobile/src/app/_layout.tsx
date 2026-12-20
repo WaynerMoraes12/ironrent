@@ -6,6 +6,7 @@ import {
   Archivo_800ExtraBold,
   useFonts,
 } from '@expo-google-fonts/archivo';
+import { BigShouldersDisplay_800ExtraBold, BigShouldersDisplay_900Black } from '@expo-google-fonts/big-shoulders-display';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -22,7 +23,15 @@ const SITE_PAGES = ['index', 'como-funciona', 'anuncie', 'perguntas-frequentes',
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const [loaded, error] = useFonts({ Archivo_400Regular, Archivo_500Medium, Archivo_600SemiBold, Archivo_700Bold, Archivo_800ExtraBold });
+  const [loaded, error] = useFonts({
+    Archivo_400Regular,
+    Archivo_500Medium,
+    Archivo_600SemiBold,
+    Archivo_700Bold,
+    Archivo_800ExtraBold,
+    BigShouldersDisplay_800ExtraBold,
+    BigShouldersDisplay_900Black,
+  });
 
   useEffect(() => {
     if (loaded || error) SplashScreen.hideAsync();
@@ -42,6 +51,8 @@ export default function RootLayout() {
           <PrivateTitle />
           <Stack
             screenOptions={{
+              // No site, o cabeçalho escuro já está no topo e cada tela tem o próprio título.
+              headerShown: Platform.OS !== 'web',
               headerStyle: { backgroundColor: colors.areia },
               headerTintColor: colors.terracota,
               headerTitleStyle: { fontFamily: fonts.bold, color: colors.carvao },

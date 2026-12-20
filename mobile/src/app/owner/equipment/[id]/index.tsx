@@ -6,11 +6,11 @@ import { api, mediaUrl } from '@/api/client';
 import type { Equipment, MediaKind, PickedFile } from '@/api/types';
 import { OwnerPhotos } from '@/components/photos/OwnerPhotos';
 import { VideoProof } from '@/components/VideoProof';
-import { Badge, Button, Divider, ErrorText, Loading, Notice, RequireAuth, Row, Screen, T } from '@/components/ui';
+import { BackLink } from '@/components/BackLink';
+import { Badge, Button, Card, ErrorText, Loading, Notice, PageTitle, Plate, PlateValue, RequireAuth, Screen, T } from '@/components/ui';
 import { dateRange, equipmentStatusLabel, equipmentTone, money, pct, sizeLabel } from '@/lib/format';
 import { pickDocument, pickVideo } from '@/lib/pick';
 import { colors, fonts, radius, space } from '@/theme';
-
 
 const STEPS = [
   'Escreva o código acima numa folha de papel, em letras grandes.',
@@ -37,11 +37,21 @@ function Inner() {
   const [feedback, setFeedback] = useState<{ kind: MediaKind; tone: 'ok' | 'bad'; text: string } | null>(null);
 
   const load = useCallback(() => {
-    api.equipment(Number(id)).then(setEq).catch((e) => setError((e as Error).message));
+    api
+      .equipment(Number(id))
+      .then(setEq)
+      .catch((e) => setError((e as Error).message));
   }, [id]);
   useFocusEffect(load);
 
-  if (!eq) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
+  if (!eq)
+    return error ? (
+      <Screen>
+        <ErrorText error={error} />
+      </Screen>
+    ) : (
+      <Loading />
+    );
 
   async function upload(kind: MediaKind, pick: () => Promise<PickedFile | null>) {
     if (!eq) return;
@@ -51,7 +61,11 @@ function Inner() {
     setUploading(kind);
     try {
       await api.uploadMedia(eq.id, kind, file);
-      setFeedback({ kind, tone: 'ok', text: kind === 'VIDEO' ? 'Vídeo enviado. A equipe confere e aprova o anúncio.' : `Documento "${file.name}" enviado.` });
+      setFeedback({
+        kind,
+        tone: 'ok',
+        text: kind === 'VIDEO' ? 'Vídeo enviado. A equipe confere e aprova o anúncio.' : `Documento "${file.name}" enviado.`,
+      });
       setEq(await api.equipment(eq.id));
     } catch (e) {
       setFeedback({ kind, tone: 'bad', text: (e as Error).message });
@@ -67,14 +81,11 @@ function Inner() {
   return (
     <Screen>
       <Stack.Screen options={{ title: eq.name }} />
+      <BackLink href="/owner" label="Área do locador" />
 
-      <View style={{ gap: space(2) }}>
+      <PageTitle title={eq.name} subtitle={`${eq.category} em ${eq.city}, ${eq.units} unidade(s).`}>
         <Badge label={equipmentStatusLabel[eq.status]} tone={equipmentTone(eq.status)} />
-        <T v="title">{eq.name}</T>
-        <T v="body">
-          {eq.category} em {eq.city}, {eq.units} unidade(s).
-        </T>
-      </View>
+      </PageTitle>
 
       {eq.status === 'REPROVADO' ? (
         <Notice tone="bad" title="Anúncio reprovado">
@@ -85,17 +96,28 @@ function Inner() {
         <Notice tone="ok">Aprovado e visível na busca. Clientes já podem reservar nos períodos que você liberou.</Notice>
       ) : null}
 
-      <View style={styles.box}>
-        <Row label="Diária por unidade" value={money(eq.daily_rate_cents)} />
-        <Row label={`Taxa da plataforma (${sizeLabel[eq.size_class].toLowerCase()}, ${pct(eq.fee_bps)})`} value={`− ${money(feePerDay)}`} />
-        <Divider />
-        <Row label="Você recebe por dia, por unidade" value={money(eq.daily_rate_cents - feePerDay)} strong />
+      <View style={{ gap: space(2) }}>
+        <Plate>
+          <PlateValue value={money(eq.daily_rate_cents - feePerDay)} label="Você recebe por dia, por unidade" />
+          <View style={styles.plateLines}>
+            <PlateLine label="Diária por unidade" value={money(eq.daily_rate_cents)} />
+            <PlateLine
+              label={`Taxa da plataforma (${sizeLabel[eq.size_class].toLowerCase()}, ${pct(eq.fee_bps)})`}
+              value={`− ${money(feePerDay)}`}
+            />
+          </View>
+        </Plate>
         <T v="small">Valor declarado: {money(eq.declared_value_cents)}. Ele define o porte, a taxa e o cálculo de danos.</T>
       </View>
 
       <View style={styles.actions}>
         <Button label="Períodos disponíveis" onPress={() => router.push(`/owner/equipment/${eq.id}/availability`)} style={styles.action} />
-        <Button label="Editar dados" variant="secondary" onPress={() => router.push(`/owner/equipment/${eq.id}/edit`)} style={styles.action} />
+        <Button
+          label="Editar dados"
+          variant="secondary"
+          onPress={() => router.push(`/owner/equipment/${eq.id}/edit`)}
+          style={styles.action}
+        />
       </View>
       {eq.windows.length ? (
         <T v="small">Liberada em: {eq.windows.map((w) => dateRange(w.start_date, w.end_date)).join('; ')}.</T>
@@ -106,8 +128,7 @@ function Inner() {
       <OwnerPhotos eq={eq} onChange={setEq} />
 
       {/* Prova de posse */}
-      <View style={{ gap: space(3) }}>
-        <T v="heading">Vídeo de comprovação</T>
+      <Card title="Vídeo de comprovação">
         {eq.verification_code ? (
           <View style={styles.codeCard}>
             <Text style={styles.codeLabel}>Seu código</Text>
@@ -136,13 +157,12 @@ function Inner() {
         {videos.map((v) => (
           <VideoProof key={v.id} url={v.url} />
         ))}
-      </View>
+      </Card>
 
-      <View style={{ gap: space(3) }}>
-        <T v="heading">Documentos (opcional)</T>
+      <Card title="Documentos (opcional)">
         <T v="small">
-          Nota fiscal, recibo de compra ou documento do equipamento, em PDF ou foto. Só você e a moderação veem. Ajudam a aprovar mais rápido e a
-          comprovar o valor declarado.
+          Nota fiscal, recibo de compra ou documento do equipamento, em PDF ou foto. Só você e a moderação veem. Ajudam a aprovar mais
+          rápido e a comprovar o valor declarado.
         </T>
         {docs.map((d) => (
           <Pressable key={d.id} accessibilityRole="link" onPress={() => Linking.openURL(mediaUrl(d.url))} style={styles.doc}>
@@ -157,32 +177,50 @@ function Inner() {
           disabled={uploading !== null}
         />
         {feedback?.kind === 'DOCUMENTO' ? <Notice tone={feedback.tone}>{feedback.text}</Notice> : null}
-      </View>
+      </Card>
     </Screen>
   );
 }
 
+function PlateLine({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.plateLine}>
+      <Text style={styles.plateLineText}>{label}</Text>
+      <Text style={[styles.plateLineText, { fontVariant: ['tabular-nums'] }]}>{value}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  box: { gap: space(3), padding: space(4), backgroundColor: colors.superficie, borderRadius: radius.md, borderWidth: 1, borderColor: colors.linha },
+  plateLines: { gap: space(1.5), borderTopWidth: 1, borderTopColor: 'rgba(233,221,214,0.22)', paddingTop: space(3) },
+  plateLine: { flexDirection: 'row', justifyContent: 'space-between', gap: space(3) },
+  plateLineText: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, color: colors.sobreEscuro, flexShrink: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3) },
   action: { flexGrow: 1, flexBasis: 200 },
   codeCard: {
     alignSelf: 'flex-start',
     paddingVertical: space(3),
-    paddingHorizontal: space(5),
+    paddingHorizontal: space(6),
     borderRadius: radius.md,
     borderWidth: 2,
     borderStyle: 'dashed',
     borderColor: colors.terracota,
-    backgroundColor: colors.superficie,
+    backgroundColor: colors.terracotaClara,
   },
-  codeLabel: { fontFamily: fonts.semibold, fontSize: 13, color: colors.apagado },
-  code: { fontFamily: fonts.black, fontSize: 44, lineHeight: 52, letterSpacing: 8, color: colors.barro, fontVariant: ['tabular-nums'] },
+  codeLabel: { fontFamily: fonts.bold, fontSize: 13, color: colors.terracota },
+  code: {
+    fontFamily: fonts.displayBlack,
+    fontSize: 56,
+    lineHeight: 60,
+    letterSpacing: 10,
+    color: colors.barro,
+    fontVariant: ['tabular-nums'],
+  },
   step: { flexDirection: 'row', gap: space(3), alignItems: 'flex-start' },
   stepNum: {
     width: 26,
     height: 26,
-    borderRadius: 13,
+    borderRadius: radius.sm,
     textAlign: 'center',
     lineHeight: 26,
     fontFamily: fonts.bold,

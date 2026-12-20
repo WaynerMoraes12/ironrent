@@ -1,15 +1,29 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/api/client';
 import type { Balance, Payout, User } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { Seo } from '@/components/site/SitePage';
-import { Badge, Button, Choice, Divider, ErrorText, Field, Notice, RequireAuth, Row, Screen, T } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  Choice,
+  ErrorText,
+  Field,
+  Notice,
+  PageTitle,
+  Plate,
+  PlateValue,
+  RequireAuth,
+  Screen,
+  T,
+} from '@/components/ui';
 import { formatCpfCnpj, normalizePhone, normalizePix, PIX_KINDS, validCpfCnpj, type PixKind } from '@/lib/br';
 import { money, parseMoney, toBR } from '@/lib/format';
-import { space } from '@/theme';
+import { colors, fonts, radius, space } from '@/theme';
 
 const PAYOUT_LABEL: Record<Payout['status'], [string, 'ok' | 'warn' | 'bad' | 'neutral']> = {
   CONCLUIDO: ['Concluído', 'ok'],
@@ -35,12 +49,9 @@ function ContaInner() {
   const router = useRouter();
   return (
     <Screen maxWidth={640}>
-      <T v="display">Minha conta</T>
-      <T v="body">{user!.email}</T>
+      <PageTitle title="Minha conta" subtitle={user!.email} />
       <ProfileForm user={user!} />
-      <Divider />
       <Money />
-      <Divider />
       <Button
         label="Sair da conta"
         variant="ghost"
@@ -68,9 +79,7 @@ function ProfileForm({ user }: { user: User }) {
 
   const pixCheck = pix.trim() ? normalizePix(pix, pixKind) : null;
   const pixKey = pixCheck && !pixCheck.error ? pixCheck.key : null;
-  const pixChanged = pix.trim()
-    ? !pixCheck?.error && (pixKey !== user.pix_key || pixKind !== user.pix_key_type)
-    : user.pix_key != null;
+  const pixChanged = pix.trim() ? !pixCheck?.error && (pixKey !== user.pix_key || pixKind !== user.pix_key_type) : user.pix_key != null;
 
   async function save() {
     setError(null);
@@ -87,9 +96,7 @@ function ProfileForm({ user }: { user: User }) {
         name: name.trim(),
         phone: phoneNorm,
         cpf_cnpj: doc.trim() ? doc : null,
-        ...(pixChanged
-          ? { pix_key: pixKey, pix_key_type: pixKey ? pixKind : null, current_password: password }
-          : {}),
+        ...(pixChanged ? { pix_key: pixKey, pix_key_type: pixKey ? pixKind : null, current_password: password } : {}),
       });
       replaceUser(u);
       setPassword('');
@@ -102,10 +109,16 @@ function ProfileForm({ user }: { user: User }) {
   }
 
   return (
-    <View style={styles.section}>
-      <T v="title">Seus dados</T>
+    <Card title="Seus dados">
       <Field label="Nome" value={name} onChangeText={setName} autoComplete="name" />
-      <Field label="Telefone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="(11) 98765-4321" autoComplete="tel" />
+      <Field
+        label="Telefone"
+        value={phone}
+        onChangeText={setPhone}
+        keyboardType="phone-pad"
+        placeholder="(11) 98765-4321"
+        autoComplete="tel"
+      />
       <Field
         label="CPF ou CNPJ"
         value={doc}
@@ -134,7 +147,7 @@ function ProfileForm({ user }: { user: User }) {
       <ErrorText error={error} />
       {saved ? <Notice tone="ok">Dados salvos.</Notice> : null}
       <Button label="Salvar dados" onPress={save} loading={busy} style={{ alignSelf: 'flex-start' }} />
-    </View>
+    </Card>
   );
 }
 
@@ -147,8 +160,14 @@ function Money() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    api.balance().then(setBalance).catch(() => setBalance(null));
-    api.withdrawals().then(setPayouts).catch(() => setPayouts([]));
+    api
+      .balance()
+      .then(setBalance)
+      .catch(() => setBalance(null));
+    api
+      .withdrawals()
+      .then(setPayouts)
+      .catch(() => setPayouts([]));
   }, []);
   useEffect(load, [load]);
 
@@ -170,18 +189,23 @@ function Money() {
 
   const available = balance?.available_cents ?? 0;
   return (
-    <View style={styles.section}>
-      <T v="title">Saldo e saques</T>
+    <Card title="Saldo e saques">
       {balance ? (
-        <View style={{ gap: space(2) }}>
-          <Row label="Disponível para saque" value={money(available)} strong />
-          <Row label="A liberar (locações em andamento ou em prazo de contestação)" value={money(balance.pending_cents)} />
-        </View>
+        <Plate style={styles.plate}>
+          <PlateValue value={money(available)} label="Disponível para saque" />
+          <PlateValue small value={money(balance.pending_cents)} label="A liberar (locações em andamento ou em prazo de contestação)" />
+        </Plate>
       ) : null}
       {available > 0 ? (
         user?.pix_key ? (
           <View style={styles.withdraw}>
-            <Field label="Valor do saque (R$)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={{ flexBasis: 200, flexGrow: 1 }} />
+            <Field
+              label="Valor do saque (R$)"
+              value={amount}
+              onChangeText={setAmount}
+              keyboardType="decimal-pad"
+              style={{ flexBasis: 200, flexGrow: 1 }}
+            />
             <Button label="Sacar por Pix" onPress={withdraw} loading={busy} />
             <Button label="Tudo" variant="ghost" onPress={() => setAmount((available / 100).toFixed(2).replace('.', ','))} />
           </View>
@@ -191,8 +215,8 @@ function Money() {
       ) : null}
       <ErrorText error={error} />
       {payouts.length ? (
-        <View style={{ gap: space(3) }}>
-          <T v="heading">Transferências</T>
+        <View style={{ gap: space(2.5) }}>
+          <Text style={styles.subhead}>Transferências</Text>
           {payouts.map((p) => {
             const [label, tone] = PAYOUT_LABEL[p.status];
             return (
@@ -215,12 +239,29 @@ function Money() {
       ) : (
         <T v="small">Nenhuma transferência ainda.</T>
       )}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { gap: space(4) },
+  plate: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    rowGap: space(4),
+    columnGap: space(8),
+  },
   withdraw: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: space(3) },
-  payout: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
+  subhead: { fontFamily: fonts.bold, fontSize: 16, color: colors.carvao },
+  payout: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(3),
+    padding: space(3.5),
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    backgroundColor: colors.areia,
+  },
 });

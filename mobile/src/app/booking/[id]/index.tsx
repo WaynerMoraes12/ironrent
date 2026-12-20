@@ -6,7 +6,7 @@ import { api, mediaUrl } from '@/api/client';
 import type { Booking } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { statusTone } from '@/components/BookingRow';
-import { Badge, Button, Divider, ErrorText, Field, Loading, Notice, RequireAuth, Row, Screen, T } from '@/components/ui';
+import { Badge, Button, Card, Divider, ErrorText, Field, Loading, Notice, PageTitle, RequireAuth, Row, Screen, T } from '@/components/ui';
 import { bookingStatusLabel, damageStatusLabel, dateRange, money, pct, shortDate, today } from '@/lib/format';
 import { colors, radius, space } from '@/theme';
 
@@ -41,7 +41,14 @@ function BookingInner() {
   }, [id]);
   useFocusEffect(load);
 
-  if (!b) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
+  if (!b)
+    return error ? (
+      <Screen>
+        <ErrorText error={error} />
+      </Screen>
+    ) : (
+      <Loading />
+    );
 
   const isCustomer = user?.id === b.customer_id;
   const isOwner = user?.id === b.owner_id;
@@ -77,18 +84,20 @@ function BookingInner() {
   return (
     <Screen>
       <Stack.Screen options={{ title: `Locação nº ${b.id}` }} />
-      <View style={{ gap: space(2) }}>
+      <View style={{ gap: space(2.5) }}>
         <Badge label={bookingStatusLabel[b.status]} tone={statusTone(b.status)} />
-        <T v="title">{b.equipment_name}</T>
-        <T v="body">
-          {dateRange(b.start_date, b.end_date)} ({b.days} dia(s)), {b.units} unidade(s), em {b.equipment_city}.
-        </T>
-        <T v="small">{isOwner ? `Cliente: ${b.customer_name}` : `Locador: ${b.owner_name}`}</T>
+        <PageTitle
+          title={b.equipment_name}
+          subtitle={`${dateRange(b.start_date, b.end_date)} (${b.days} dia(s)), ${b.units} unidade(s), em ${b.equipment_city}.`}>
+          <T v="small">{isOwner ? `Cliente: ${b.customer_name}` : `Locador: ${b.owner_name}`}</T>
+        </PageTitle>
       </View>
 
-      <View style={styles.box}>
+      <Card style={{ gap: space(3) }}>
         <Row label={`${money(b.daily_rate_cents)} × ${b.days} dia(s) × ${b.units}`} value={money(b.subtotal_cents)} />
-        {b.extra_days > 0 ? <Row label={`Diárias extras (${b.extra_days} dia(s) de atraso)`} value={money(b.extra_subtotal_cents)} /> : null}
+        {b.extra_days > 0 ? (
+          <Row label={`Diárias extras (${b.extra_days} dia(s) de atraso)`} value={money(b.extra_subtotal_cents)} />
+        ) : null}
         {b.unused_days > 0 ? (
           <Row label={`Devolução antecipada: ${b.unused_days} diária(s) devolvida(s)`} value={`− ${money(b.unused_refund_cents)}`} />
         ) : null}
@@ -107,8 +116,8 @@ function BookingInner() {
             <Divider />
             <Row label="Você recebe (com reembolsos e multa)" value={money(b.owner_net_cents)} strong />
             <T v="small">
-              O repasse é liberado quando a locação é concluída. Se você lançar diárias extras ou não comparecimento, ele espera o prazo para o
-              cliente contestar.
+              O repasse é liberado quando a locação é concluída. Se você lançar diárias extras ou não comparecimento, ele espera o prazo
+              para o cliente contestar.
             </T>
           </>
         ) : (
@@ -131,29 +140,39 @@ function BookingInner() {
             )}
           </>
         )}
-      </View>
+      </Card>
 
       {b.damage_items.length > 0 || b.damage_status !== 'NENHUM' ? (
-        <View style={{ gap: space(2.5) }}>
-          <T v="heading">Laudo de danos</T>
+        <Card title="Laudo de danos" style={{ gap: space(3) }}>
           <Badge label={damageStatusLabel[b.damage_status]} tone={b.damage_status === 'PENDENTE' ? 'warn' : 'neutral'} />
           {b.damage_items.map((d) => (
             <View key={d.unit_index} style={styles.damage}>
-              <Row label={`Unidade ${d.unit_index + 1}: ${pct(d.pct_bps)} de dano`} value={money(Math.round((b.declared_value_cents * d.pct_bps) / 10000))} />
+              <Row
+                label={`Unidade ${d.unit_index + 1}: ${pct(d.pct_bps)} de dano`}
+                value={money(Math.round((b.declared_value_cents * d.pct_bps) / 10000))}
+              />
               {d.description ? <T v="small">{d.description}</T> : null}
-              {d.photo_url ? <Image source={{ uri: mediaUrl(d.photo_url) }} style={styles.photo} accessibilityLabel={`Foto do dano na unidade ${d.unit_index + 1}`} /> : null}
+              {d.photo_url ? (
+                <Image
+                  source={{ uri: mediaUrl(d.photo_url) }}
+                  style={styles.photo}
+                  accessibilityLabel={`Foto do dano na unidade ${d.unit_index + 1}`}
+                />
+              ) : null}
             </View>
           ))}
           <Row label={`Total do dano (sobre ${money(b.declared_value_cents)} declarados)`} value={money(damageTotal)} strong />
           {b.dispute_reason ? <Notice title="Motivo informado pelo cliente">{b.dispute_reason}</Notice> : null}
-        </View>
+        </Card>
       ) : null}
 
       {b.charge_contest === 'ABERTA' ? (
         <Notice title="Cobrança contestada">{`A administração está analisando ${chargeLabel}. Motivo do cliente: ${b.charge_contest_reason ?? ''}`}</Notice>
       ) : null}
       {b.charge_contest === 'MANTIDA' ? <Notice>{`A administração manteve ${chargeLabel}.`}</Notice> : null}
-      {b.charge_contest === 'REVERTIDA' ? <Notice tone="ok">{`A administração reverteu ${chargeLabel}; o valor voltou para o cliente.`}</Notice> : null}
+      {b.charge_contest === 'REVERTIDA' ? (
+        <Notice tone="ok">{`A administração reverteu ${chargeLabel}; o valor voltou para o cliente.`}</Notice>
+      ) : null}
 
       <ErrorText error={error} />
 
@@ -184,7 +203,12 @@ function BookingInner() {
           </View>
         ))}
       {isCustomer && (b.status === 'PRE_RESERVADA' || (b.status === 'PAGA' && now < b.start_date)) ? (
-        <Button label="Cancelar locação" variant="secondary" loading={busy === 'cancel'} onPress={() => act('cancel', () => api.cancel(b.id))} />
+        <Button
+          label="Cancelar locação"
+          variant="secondary"
+          loading={busy === 'cancel'}
+          onPress={() => act('cancel', () => api.cancel(b.id))}
+        />
       ) : null}
       {isCustomer && b.status === 'PAGA' && now >= b.start_date ? (
         <T v="small">A partir do dia da retirada o cancelamento não é mais possível pelo app.</T>
@@ -194,7 +218,11 @@ function BookingInner() {
           <Notice tone="warn" title="O locador registrou danos na devolução">
             {`Aceite para pagar ${money(damageTotal)} e encerrar a locação, ou conteste para a administração analisar.`}
           </Notice>
-          <Button label={`Aceitar e pagar ${money(damageTotal)}`} loading={busy === 'accept'} onPress={() => act('accept', () => api.acceptDamage(b.id))} />
+          <Button
+            label={`Aceitar e pagar ${money(damageTotal)}`}
+            loading={busy === 'accept'}
+            onPress={() => act('accept', () => api.acceptDamage(b.id))}
+          />
           <Button label="Contestar o laudo" variant="secondary" onPress={() => setShowReason('contest')} />
         </View>
       ) : null}
@@ -246,14 +274,24 @@ function BookingInner() {
           />
           {now < b.start_date ? <T v="small">A retirada pode ser registrada a partir de {shortDate(b.start_date)}.</T> : null}
           {now > b.start_date ? (
-            <Button label="Cliente não compareceu" variant="secondary" loading={busy === 'noshow'} onPress={() => act('noshow', () => api.noShow(b.id))} />
+            <Button
+              label="Cliente não compareceu"
+              variant="secondary"
+              loading={busy === 'noshow'}
+              onPress={() => act('noshow', () => api.noShow(b.id))}
+            />
           ) : null}
           {confirmCancel ? (
             <View style={{ gap: space(3) }}>
               <Notice tone="warn" title="Cancelar uma locação paga gera multa">
                 O cliente recebe todo o valor de volta e mais uma multa, descontada do seu saldo de repasses.
               </Notice>
-              <Button label="Confirmar cancelamento" variant="danger" loading={busy === 'cancel'} onPress={() => act('cancel', () => api.cancel(b.id))} />
+              <Button
+                label="Confirmar cancelamento"
+                variant="danger"
+                loading={busy === 'cancel'}
+                onPress={() => act('cancel', () => api.cancel(b.id))}
+              />
               <Button label="Voltar" variant="ghost" onPress={() => setConfirmCancel(false)} />
             </View>
           ) : (
@@ -269,7 +307,6 @@ function BookingInner() {
 }
 
 const styles = StyleSheet.create({
-  box: { gap: space(3), padding: space(4), backgroundColor: colors.superficie, borderRadius: radius.md, borderWidth: 1, borderColor: colors.linha },
-  damage: { gap: space(1.5), paddingLeft: space(3), borderLeftWidth: 3, borderLeftColor: colors.ambar },
+  damage: { gap: space(1.5), paddingLeft: space(3.5), borderLeftWidth: 4, borderLeftColor: colors.ambar },
   photo: { width: 220, height: 150, borderRadius: radius.md, backgroundColor: colors.linha },
 });

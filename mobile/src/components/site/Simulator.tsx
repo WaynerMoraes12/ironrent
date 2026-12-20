@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { Choice, Field } from '@/components/ui';
+import { Choice, Field, Plate } from '@/components/ui';
 import { money, parseMoney } from '@/lib/format';
 import { simulate, TIER_LABEL, type Tier } from '@/lib/simulator';
 import { colors, fonts, space } from '@/theme';
@@ -43,7 +43,8 @@ export function Simulator() {
           <Field label="Dias alugados no mês" value={days} onChangeText={setDays} keyboardType="number-pad" style={styles.cell} />
         </View>
       </View>
-      <View style={styles.result} accessibilityLiveRegion="polite">
+      <Plate style={styles.result}>
+        <View accessibilityLiveRegion="polite" style={{ gap: space(3) }}>
         <Text style={styles.resultLabel}>Você recebe no mês</Text>
         <Text style={[styles.big, narrow && styles.bigNarrow]} numberOfLines={1}>
           {money(r.payoutCents)}
@@ -53,7 +54,8 @@ export function Simulator() {
           <Line label={`Taxa IronRent (${pct(r.feeBps)}, ${TIER_LABEL[r.tier].toLowerCase()})`} value={`− ${money(r.feeCents)}`} />
         </View>
         <Text style={styles.note}>Sem mensalidade e sem custo para anunciar. A taxa só existe quando a máquina é alugada.</Text>
-      </View>
+        </View>
+      </Plate>
     </View>
   );
 }
@@ -69,15 +71,15 @@ function Line({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space(6), alignItems: 'stretch' },
-  inputs: { flexBasis: 320, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: space(4), backgroundColor: colors.superficie, borderRadius: 14, padding: space(6) },
+  inputs: { flexBasis: 320, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: space(4), backgroundColor: colors.superficie, borderRadius: 10, padding: space(6) },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: space(4) },
   cell: { flexBasis: 140, flexGrow: 1, flexShrink: 1, minWidth: 0 },
-  result: { flexBasis: 320, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: space(3), justifyContent: 'center', paddingVertical: space(2) },
-  resultLabel: { fontFamily: fonts.semibold, fontSize: 16, color: '#EBDDD5' },
-  big: { fontFamily: fonts.black, fontSize: 64, lineHeight: 70, letterSpacing: -2, color: colors.areia, fontVariant: ['tabular-nums'] },
-  lines: { gap: space(1.5), borderTopWidth: 1, borderTopColor: 'rgba(246,239,233,0.25)', paddingTop: space(3) },
+  result: { flexBasis: 320, flexGrow: 1, flexShrink: 1, minWidth: 0, justifyContent: 'center', paddingVertical: space(8), paddingHorizontal: space(8) },
+  resultLabel: { fontFamily: fonts.semibold, fontSize: 16, color: colors.sobreEscuro },
+  big: { fontFamily: fonts.displayBlack, fontSize: 84, lineHeight: 84, color: colors.branco, fontVariant: ['tabular-nums'] },
+  lines: { gap: space(1.5), borderTopWidth: 1, borderTopColor: 'rgba(233,221,214,0.22)', paddingTop: space(3) },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: space(3) },
-  lineText: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 22, color: '#EBDDD5' },
-  bigNarrow: { fontSize: 44, lineHeight: 50, letterSpacing: -1.2 },
-  note: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: '#CDBDB4' },
+  lineText: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 22, color: colors.sobreEscuro },
+  bigNarrow: { fontSize: 56, lineHeight: 58 },
+  note: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.sobreEscuroApagado },
 });

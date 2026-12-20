@@ -70,8 +70,10 @@ export function PhotoGallery({ photos, name }: { photos: Photo[]; name: string }
 const styles = StyleSheet.create({
   frame: {
     aspectRatio: 4 / 3,
+    maxHeight: 440,
+    width: '100%',
     backgroundColor: colors.branco,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.linha,
     overflow: 'hidden',

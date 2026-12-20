@@ -1,5 +1,5 @@
 import { useSiteConfig } from '@/components/site/SiteConfig';
-import { H1, H2, P, Prose, SitePage } from '@/components/site/SitePage';
+import { H2, P, PageHero, Prose, SitePage } from '@/components/site/SitePage';
 
 export default function Privacidade() {
   const { company } = useSiteConfig();
@@ -10,15 +10,15 @@ export default function Privacidade() {
       title="Política de privacidade"
       description="Quais dados o IronRent coleta, para quê, com quem compartilha e como você exerce seus direitos pela LGPD."
       path="/privacidade">
+      <PageHero title="Política de privacidade" />
       <Prose>
-        <H1>Política de privacidade</H1>
         <P>
           Esta política explica como {who}
           {company.cnpj ? ` (CNPJ ${company.cnpj})` : ''} trata seus dados pessoais no site e no app IronRent, de acordo com a Lei Geral de Proteção de
           Dados (Lei 13.709/2018).
         </P>
 
-        <H2>Dados que coletamos e para quê</H2>
+        <H2 small>Dados que coletamos e para quê</H2>
         <P>Conta: nome, e-mail e senha (guardada só como código irreversível), para você entrar e acompanhar suas locações.</P>
         <P>Telefone, CPF ou CNPJ: para emitir a cobrança e identificar quem paga. Chave Pix: para enviar saques e valores a receber.</P>
         <P>
@@ -33,23 +33,23 @@ export default function Privacidade() {
         </P>
         <P>Localização: usada na hora para ordenar a busca pela distância. Não guardamos o seu trajeto nem a sua posição.</P>
 
-        <H2>Com quem compartilhamos</H2>
+        <H2 small>Com quem compartilhamos</H2>
         <P>
           Com o processador de pagamentos (para cobrar e transferir), com o serviço de envio de e-mail e com os serviços de hospedagem e banco de dados
           que mantêm o site no ar. Com a outra parte da locação, só o necessário para ela acontecer (por exemplo, o nome do cliente para o locador).
           Não vendemos dados.
         </P>
 
-        <H2>Cookies e armazenamento</H2>
+        <H2 small>Cookies e armazenamento</H2>
         <P>Guardamos no seu navegador apenas o necessário para manter você conectado. Não usamos cookies de publicidade.</P>
 
-        <H2>Por quanto tempo</H2>
+        <H2 small>Por quanto tempo</H2>
         <P>
           Enquanto a conta existir e pelo tempo que a lei exigir para registros de pagamentos e locações. Contatos do site que não viram cliente são
           apagados quando você pede ou quando deixam de ser úteis.
         </P>
 
-        <H2>Seus direitos</H2>
+        <H2 small>Seus direitos</H2>
         <P>
           Você pode pedir acesso, correção, portabilidade ou exclusão dos seus dados e revogar autorizações a qualquer momento
           {contact ? `, escrevendo para ${contact}` : ', pela página de contato'}.

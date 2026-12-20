@@ -10,7 +10,7 @@ import { EquipmentDetail } from '@/components/EquipmentDetail';
 import { EquipmentRow } from '@/components/EquipmentRow';
 import { LeadForm } from '@/components/site/LeadForm';
 import { Seo } from '@/components/site/SitePage';
-import { Button, Empty, ErrorText, Field, Loading, T } from '@/components/ui';
+import { Button, Card, Empty, ErrorText, Field, Loading, PageTitle, T } from '@/components/ui';
 import { findCity, normalize } from '@/lib/text';
 import { colors, fonts, radius, space, WIDE } from '@/theme';
 
@@ -34,7 +34,10 @@ export default function SearchScreen() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.cities().then(setCities).catch(() => setCities([]));
+    api
+      .cities()
+      .then(setCities)
+      .catch(() => setCities([]));
   }, []);
 
   async function search(nextPlace: Place = place, text = q) {
@@ -104,9 +107,7 @@ export default function SearchScreen() {
     search(p);
   }
 
-  const cityMatches = cityQuery.trim()
-    ? cities.filter((c) => normalize(c.name).includes(normalize(cityQuery))).slice(0, 6)
-    : [];
+  const cityMatches = cityQuery.trim() ? cities.filter((c) => normalize(c.name).includes(normalize(cityQuery))).slice(0, 6) : [];
 
   function open(item: SearchResult) {
     if (wide) setSelected(item.id);
@@ -115,41 +116,48 @@ export default function SearchScreen() {
 
   const header = (
     <View style={styles.header}>
-      <View style={{ gap: space(1) }}>
-        <Text style={styles.brand}>IronRent</Text>
-        <T v="body">Máquinas pesadas para alugar, da mais próxima para a mais distante.</T>
-      </View>
-      <Field
-        label="Qual máquina você precisa?"
-        placeholder="retroescavadeira, rolo compactador, trator…"
-        value={q}
-        onChangeText={setQ}
-        onSubmitEditing={() => search()}
-        returnKeyType="search"
-      />
-      <View style={{ gap: space(2) }}>
-        <Text style={styles.label}>Perto de onde?</Text>
-        <View style={styles.placeRow}>
-          <Button label="Usar minha localização" variant="secondary" onPress={useMyLocation} loading={locating} style={{ flexGrow: 1 }} />
-          <View style={{ flexGrow: 2, minWidth: 180 }}>
-            <Field label="Ou digite a cidade" value={cityQuery} onChangeText={setCityQuery} placeholder="Campinas" />
+      <PageTitle title="Buscar máquina" subtitle="Máquinas pesadas para alugar, da mais próxima para a mais distante." />
+      <Card style={{ gap: space(4) }}>
+        <Field
+          label="Qual máquina você precisa?"
+          placeholder="retroescavadeira, rolo compactador, trator…"
+          value={q}
+          onChangeText={setQ}
+          onSubmitEditing={() => search()}
+          returnKeyType="search"
+        />
+        <View style={{ gap: space(2) }}>
+          <Text style={styles.label}>Perto de onde?</Text>
+          <View style={styles.placeRow}>
+            <Button label="Usar minha localização" variant="secondary" onPress={useMyLocation} loading={locating} style={{ flexGrow: 1 }} />
+            <View style={{ flexGrow: 2, minWidth: 180 }}>
+              <Field label="Ou digite a cidade" value={cityQuery} onChangeText={setCityQuery} placeholder="Campinas" />
+            </View>
           </View>
+          {cityMatches.length ? (
+            <View style={styles.chips}>
+              {cityMatches.map((c) => (
+                <Pressable key={`${c.name}-${c.uf}`} onPress={() => pickCity(c)} style={styles.chip} accessibilityRole="button">
+                  <Text style={styles.chipText}>
+                    {c.name}/{c.uf}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          <T v="small">
+            {place ? `Ordenado pela distância de ${place.label}, até 300 km.` : 'Sem localização: mostrando todas, em ordem alfabética.'}
+          </T>
         </View>
-        {cityMatches.length ? (
-          <View style={styles.chips}>
-            {cityMatches.map((c) => (
-              <Pressable key={`${c.name}-${c.uf}`} onPress={() => pickCity(c)} style={styles.chip} accessibilityRole="button">
-                <Text style={styles.chipText}>
-                  {c.name}/{c.uf}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
-        <T v="small">{place ? `Ordenado pela distância de ${place.label}, até 300 km.` : 'Sem localização: mostrando todas, em ordem alfabética.'}</T>
-      </View>
-      <Button label="Buscar" onPress={() => search()} loading={loading} />
+        <Button label="Buscar" onPress={() => search()} loading={loading} />
+      </Card>
       <ErrorText error={error} />
+      {results?.length ? (
+        <Text style={styles.count}>
+          {results.length} {results.length === 1 ? 'máquina' : 'máquinas'}
+          {searched.trim() ? ` para “${searched.trim()}”` : ''}
+        </Text>
+      ) : null}
     </View>
   );
 
@@ -203,8 +211,12 @@ export default function SearchScreen() {
       {wide ? (
         <View style={styles.split}>
           <View style={styles.listCol}>{list}</View>
-          <ScrollView style={styles.detailCol} contentContainerStyle={{ padding: space(8) }}>
-            {selected ? <EquipmentDetail key={selected} id={selected} /> : <Empty title="Selecione uma máquina" text="Os detalhes e a agenda aparecem aqui." />}
+          <ScrollView style={styles.detailCol} contentContainerStyle={{ padding: space(8), maxWidth: 880, width: '100%', alignSelf: 'center' }}>
+            {selected ? (
+              <EquipmentDetail key={selected} id={selected} />
+            ) : (
+              <Empty title="Selecione uma máquina" text="Os detalhes e a agenda aparecem aqui." />
+            )}
           </ScrollView>
         </View>
       ) : (
@@ -217,20 +229,30 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.areia },
   split: { flex: 1, flexDirection: 'row' },
-  listCol: { width: 460, borderRightWidth: 1, borderRightColor: colors.linha },
+  listCol: { width: 480, borderRightWidth: 1, borderRightColor: colors.linha },
   detailCol: { flex: 1, backgroundColor: colors.superficie },
-  header: { gap: space(4), padding: space(5) },
+  header: { gap: space(4), paddingHorizontal: space(5), paddingTop: space(6), paddingBottom: space(2) },
   narrowPad: { paddingHorizontal: space(5) },
-  alert: { gap: space(3), padding: space(5), borderRadius: radius.lg, backgroundColor: colors.superficie, borderWidth: 1, borderColor: colors.linha, marginBottom: space(8) },
-  brand: { fontFamily: fonts.black, fontSize: 40, lineHeight: 42, letterSpacing: -1.2, color: colors.terracota },
+  alert: {
+    gap: space(3),
+    padding: space(5),
+    borderRadius: radius.lg,
+    backgroundColor: colors.superficie,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    marginBottom: space(8),
+  },
+  count: { fontFamily: fonts.bold, fontSize: 14, color: colors.apagado, marginTop: space(2) },
   label: { fontFamily: fonts.semibold, fontSize: 14, color: colors.carvao },
   placeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3), alignItems: 'flex-end' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
   chip: {
     paddingHorizontal: space(3),
-    minHeight: 36,
+    minHeight: 38,
     justifyContent: 'center',
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.terracota,
     backgroundColor: colors.terracotaClara,
   },
   chipText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.barro },

@@ -5,12 +5,12 @@ import { StyleSheet, View } from 'react-native';
 import { api } from '@/api/client';
 import type { CalendarDay, Equipment } from '@/api/types';
 import { AvailabilityStrip, StripLegend } from '@/components/AvailabilityStrip';
-import { Button, Choice, ErrorText, Field, Loading, RequireAuth, Screen, T } from '@/components/ui';
+import { BackLink } from '@/components/BackLink';
+import { Button, Card, Choice, ErrorText, Field, Loading, PageTitle, RequireAuth, Screen, T } from '@/components/ui';
 import { addDays, dateRange, parseBR, shortDate, toBR, today } from '@/lib/format';
 import { colors, radius, space } from '@/theme';
 
 const CALENDAR_DAYS = 90;
-
 
 /** "17 dez a 16 mar de 2027", ou com os dois anos quando o período atravessa a virada. */
 function windowLabel(start: string, end: string) {
@@ -49,7 +49,14 @@ function Inner() {
   }, [id]);
   useFocusEffect(load);
 
-  if (!eq) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
+  if (!eq)
+    return error ? (
+      <Screen>
+        <ErrorText error={error} />
+      </Screen>
+    ) : (
+      <Loading />
+    );
 
   function applyPreset(p: Preset) {
     setPreset(p);
@@ -72,25 +79,30 @@ function Inner() {
 
   const s = parseBR(start);
   const e = parseBR(end);
-  const formError = !s ? 'Data inicial inválida. Use DD/MM/AAAA.' : !e ? 'Data final inválida. Use DD/MM/AAAA.' : e < s ? 'A data final vem antes da inicial.' : null;
+  const formError = !s
+    ? 'Data inicial inválida. Use DD/MM/AAAA.'
+    : !e
+      ? 'Data final inválida. Use DD/MM/AAAA.'
+      : e < s
+        ? 'A data final vem antes da inicial.'
+        : null;
   const windows = [...eq.windows].sort((a, b) => a.start_date.localeCompare(b.start_date));
 
   return (
     <Screen>
       <Stack.Screen options={{ title: 'Períodos disponíveis' }} />
-      <View style={{ gap: space(1) }}>
-        <T v="title">{eq.name}</T>
-        <T v="body">Libere os períodos em que a máquina pode ser alugada. Cada reserva ocupa unidades e a disponibilidade diminui sozinha.</T>
-      </View>
+      <BackLink href={`/owner/equipment/${eq.id}`} label={eq.name} />
+      <PageTitle
+        title="Períodos disponíveis"
+        subtitle={`${eq.name}. Libere os períodos em que a máquina pode ser alugada. Cada reserva ocupa unidades e a disponibilidade diminui sozinha.`}
+      />
 
-      <View style={{ gap: space(2) }}>
-        <T v="heading">Próximos {CALENDAR_DAYS} dias</T>
+      <Card title={`Próximos ${CALENDAR_DAYS} dias`}>
         <AvailabilityStrip days={days} totalUnits={eq.units} units={1} />
         <StripLegend />
-      </View>
+      </Card>
 
-      <View style={{ gap: space(3) }}>
-        <T v="heading">Períodos liberados</T>
+      <Card title="Períodos liberados">
         {windows.length === 0 ? <T v="small">Nenhum ainda. A máquina não aparece para reserva até você liberar um período.</T> : null}
         {windows.map((w) => (
           <View key={w.id} style={styles.window}>
@@ -106,10 +118,9 @@ function Inner() {
             />
           </View>
         ))}
-      </View>
+      </Card>
 
-      <View style={[styles.box, { gap: space(4) }]}>
-        <T v="heading">Liberar novo período</T>
+      <Card title="Liberar novo período">
         <Choice<Preset>
           label="Atalhos"
           value={preset}
@@ -144,14 +155,18 @@ function Inner() {
             keyboardType="numbers-and-punctuation"
           />
         </View>
-        {formError ? <T v="small" style={{ color: colors.erro }}>{formError}</T> : null}
+        {formError ? (
+          <T v="small" style={{ color: colors.erro }}>
+            {formError}
+          </T>
+        ) : null}
         <Button
           label="Liberar período"
           disabled={!!formError}
           loading={busy === 'add'}
           onPress={() => s && e && run('add', () => api.addWindow(eq.id, s, e))}
         />
-      </View>
+      </Card>
 
       <ErrorText error={error} />
     </Screen>
@@ -159,8 +174,18 @@ function Inner() {
 }
 
 const styles = StyleSheet.create({
-  box: { padding: space(4), backgroundColor: colors.superficie, borderRadius: radius.md, borderWidth: 1, borderColor: colors.linha },
-  window: { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingVertical: space(1), borderBottomWidth: 1, borderBottomColor: colors.linha },
+  window: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(3),
+    paddingVertical: space(1.5),
+    paddingLeft: space(4),
+    paddingRight: space(1),
+    borderRadius: radius.md,
+    backgroundColor: colors.olivaClara,
+    borderLeftWidth: 4,
+    borderLeftColor: colors.oliva,
+  },
   pair: { flexDirection: 'row', flexWrap: 'wrap', gap: space(4) },
   half: { flexGrow: 1, flexBasis: 160 },
 });

@@ -1,9 +1,8 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
-import { Button, ErrorText, Field, Screen, T } from '@/components/ui';
+import { Button, Card, ErrorText, Field, PageTitle, Screen } from '@/components/ui';
 import { space } from '@/theme';
 
 export default function Register() {
@@ -33,11 +32,17 @@ export default function Register() {
 
   return (
     <Screen maxWidth={440}>
-      <T v="title">Criar conta</T>
-      <T v="body">Com a mesma conta você aluga máquinas e também anuncia as suas.</T>
-      <View style={{ gap: space(4) }}>
+      <PageTitle title="Criar conta" subtitle="Com a mesma conta você aluga máquinas e também anuncia as suas." />
+      <Card style={{ gap: space(4) }}>
         <Field label="Nome ou empresa" value={name} onChangeText={setName} autoComplete="name" />
-        <Field label="E-mail" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+        <Field
+          label="E-mail"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+        />
         <Field
           label="Senha"
           value={password}
@@ -49,7 +54,7 @@ export default function Register() {
         />
         <ErrorText error={error} />
         <Button label="Criar conta" onPress={submit} loading={busy} disabled={!name || !email || password.length < 8} />
-      </View>
+      </Card>
     </Screen>
   );
 }

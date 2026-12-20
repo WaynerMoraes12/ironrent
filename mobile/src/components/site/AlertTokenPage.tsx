@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 
 import { api } from '@/api/client';
-import { Button, Loading, Notice, Screen, T } from '@/components/ui';
+import { Button, Loading, Notice, PageTitle, Screen } from '@/components/ui';
 
 import { Seo } from './SitePage';
 
@@ -21,8 +21,12 @@ export function AlertTokenPage({ action, title, done }: { action: 'confirm' | 'c
 
   return (
     <Screen maxWidth={520}>
-      <Seo title={title} description="Aviso de máquina disponível do IronRent." path={action === 'confirm' ? '/confirmar-alerta' : '/cancelar-alerta'} />
-      <T v="title">{title}</T>
+      <Seo
+        title={title}
+        description="Aviso de máquina disponível do IronRent."
+        path={action === 'confirm' ? '/confirmar-alerta' : '/cancelar-alerta'}
+      />
+      <PageTitle title={title} />
       {state === 'busy' ? <Loading /> : state === 'ok' ? <Notice tone="ok">{done}</Notice> : <Notice tone="bad">{state}</Notice>}
       <Button label="Buscar máquinas" variant="secondary" onPress={() => router.replace('/buscar')} />
     </Screen>

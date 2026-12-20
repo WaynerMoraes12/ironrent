@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { api } from '@/api/client';
 import type { Equipment, Photo } from '@/api/types';
-import { Badge, Button, Choice, Notice, T } from '@/components/ui';
+import { Badge, Button, Card, Choice, Notice, T } from '@/components/ui';
 import { pickPhoto } from '@/lib/pick';
 import { colors, radius, space } from '@/theme';
 
@@ -58,11 +58,10 @@ export function OwnerPhotos({ eq, onChange }: { eq: Equipment; onChange: (eq: Eq
   const full = eq.photos.length >= MAX_PHOTOS;
 
   return (
-    <View style={{ gap: space(3) }}>
-      <T v="heading">Fotos do anúncio</T>
+    <Card title="Fotos do anúncio">
       <T v="small">
-        Fotografe a máquina inteira, de dia. O IronRent troca o fundo por branco e ajusta a luz e a cor da foto toda, sem retocar a máquina: riscos e
-        desgaste continuam aparecendo. A original fica guardada e o cliente pode vê-la. A primeira foto é a capa na busca.
+        Fotografe a máquina inteira, de dia. O IronRent troca o fundo por branco e ajusta a luz e a cor da foto toda, sem retocar a máquina:
+        riscos e desgaste continuam aparecendo. A original fica guardada e o cliente pode vê-la. A primeira foto é a capa na busca.
       </T>
       <T v="small">
         {eq.photos.length} de {MAX_PHOTOS} fotos.
@@ -96,7 +95,13 @@ export function OwnerPhotos({ eq, onChange }: { eq: Equipment; onChange: (eq: Eq
                 onChange={(v) => choose(p, v)}
               />
             </View>
-            <Button label="Remover foto" variant="ghost" onPress={() => remove(p)} loading={busy === `photo-${p.id}`} disabled={busy !== null} />
+            <Button
+              label="Remover foto"
+              variant="ghost"
+              onPress={() => remove(p)}
+              loading={busy === `photo-${p.id}`}
+              disabled={busy !== null}
+            />
           </View>
         </View>
       ))}
@@ -111,18 +116,16 @@ export function OwnerPhotos({ eq, onChange }: { eq: Equipment; onChange: (eq: Eq
       />
       {busy === 'upload' ? <T v="small">Tratando a foto…</T> : null}
       {feedback ? <Notice tone={feedback.tone}>{feedback.text}</Notice> : null}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
     gap: space(3),
-    padding: space(3),
+    padding: space(4),
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.linha,
-    backgroundColor: colors.superficie,
+    backgroundColor: colors.areia,
   },
   controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: space(3) },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },

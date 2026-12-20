@@ -24,7 +24,10 @@ export function ReviewCard({ eq, onDone }: { eq: Equipment; onDone: (message: st
     setError(null);
     try {
       if (key === 'approve') {
-        await api.approve(eq.id, eq.photos.map((p) => p.id)); // só as fotos que estavam na tela
+        await api.approve(
+          eq.id,
+          eq.photos.map((p) => p.id),
+        ); // só as fotos que estavam na tela
         onDone(`"${eq.name}" foi aprovado e já aparece na busca.`);
       } else {
         await api.reject(eq.id, reason.trim());
@@ -38,15 +41,17 @@ export function ReviewCard({ eq, onDone }: { eq: Equipment; onDone: (message: st
 
   return (
     <View style={styles.card}>
-      <View style={{ gap: space(1) }}>
-        <T v="heading">{eq.name}</T>
+      <View style={styles.head}>
+        <Text accessibilityRole="header" aria-level={2} style={styles.title}>
+          {eq.name}
+        </Text>
         <T v="small">
           {eq.category} em {eq.city}, {eq.units} unidade(s). Locador: {eq.owner_name}.
         </T>
       </View>
       {eq.description ? <T v="body">{eq.description}</T> : null}
 
-      <View style={{ gap: space(2) }}>
+      <View style={styles.facts}>
         <Row label="Valor declarado" value={money(eq.declared_value_cents)} />
         <Row label="Porte e taxa" value={`${sizeLabel[eq.size_class]}, ${pct(eq.fee_bps)}`} />
         <Row label="Diária por unidade" value={money(eq.daily_rate_cents)} />
@@ -99,13 +104,26 @@ export function ReviewCard({ eq, onDone }: { eq: Equipment; onDone: (message: st
             hint="O locador lê exatamente este texto."
           />
           <View style={styles.actions}>
-            <Button label="Confirmar reprovação" variant="danger" disabled={reason.trim().length < 3} loading={busy === 'reject'} onPress={() => act('reject')} style={styles.action} />
+            <Button
+              label="Confirmar reprovação"
+              variant="danger"
+              disabled={reason.trim().length < 3}
+              loading={busy === 'reject'}
+              onPress={() => act('reject')}
+              style={styles.action}
+            />
             <Button label="Voltar" variant="ghost" onPress={() => setRejecting(false)} style={styles.action} />
           </View>
         </View>
       ) : (
         <View style={styles.actions}>
-          <Button label="Aprovar" disabled={!videos.length} loading={busy === 'approve'} onPress={() => act('approve')} style={styles.action} />
+          <Button
+            label="Aprovar"
+            disabled={!videos.length}
+            loading={busy === 'approve'}
+            onPress={() => act('approve')}
+            style={styles.action}
+          />
           <Button label="Reprovar" variant="secondary" onPress={() => setRejecting(true)} style={styles.action} />
         </View>
       )}
@@ -114,10 +132,34 @@ export function ReviewCard({ eq, onDone }: { eq: Equipment; onDone: (message: st
 }
 
 const styles = StyleSheet.create({
-  card: { gap: space(4), padding: space(4), backgroundColor: colors.superficie, borderRadius: radius.md, borderWidth: 1, borderColor: colors.linha },
-  codeRow: { gap: space(1) },
-  code: { fontFamily: fonts.black, fontSize: 32, letterSpacing: 6, color: colors.barro },
+  card: {
+    gap: space(4),
+    padding: space(5),
+    backgroundColor: colors.superficie,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    borderTopWidth: 4,
+    borderTopColor: colors.terracota,
+  },
+  head: { gap: space(1.5), paddingBottom: space(4), borderBottomWidth: 1, borderBottomColor: colors.linha },
+  title: { fontFamily: fonts.bold, fontSize: 19, lineHeight: 25, letterSpacing: -0.2, color: colors.carvao },
+  section: { fontFamily: fonts.displayBlack, fontSize: 26, lineHeight: 28, color: colors.barro },
+  decision: { gap: space(4), padding: space(4), borderRadius: radius.md, backgroundColor: colors.areia },
+  facts: { gap: space(2), padding: space(4), borderRadius: radius.md, backgroundColor: colors.areia },
+  codeRow: {
+    gap: space(1),
+    alignSelf: 'flex-start',
+    paddingVertical: space(3),
+    paddingHorizontal: space(5),
+    borderRadius: radius.md,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: colors.terracota,
+    backgroundColor: colors.terracotaClara,
+  },
+  code: { fontFamily: fonts.displayBlack, fontSize: 44, lineHeight: 48, letterSpacing: 8, color: colors.barro },
   doc: { fontFamily: fonts.medium, fontSize: 15, color: colors.terracota, textDecorationLine: 'underline' },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3) },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3), paddingTop: space(4), borderTopWidth: 1, borderTopColor: colors.linha },
   action: { flexGrow: 1, flexBasis: 160 },
 });

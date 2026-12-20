@@ -3,12 +3,21 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { api, type EquipmentInput } from '@/api/client';
 import type { City, Equipment } from '@/api/types';
-import { Button, ErrorText, Field, Notice, T } from '@/components/ui';
+import { Button, Card, ErrorText, Field, Notice, T } from '@/components/ui';
 import { money, parseMoney } from '@/lib/format';
 import { normalize } from '@/lib/text';
 import { colors, fonts, radius, space } from '@/theme';
 
-const CATEGORIES = ['Retroescavadeira', 'Escavadeira', 'Mini carregadeira', 'Trator', 'Rolo compactador', 'Caminhão', 'Betoneira', 'Guindaste'];
+const CATEGORIES = [
+  'Retroescavadeira',
+  'Escavadeira',
+  'Mini carregadeira',
+  'Trator',
+  'Rolo compactador',
+  'Caminhão',
+  'Betoneira',
+  'Guindaste',
+];
 
 const centsToText = (cents?: number) => (cents ? (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '');
 
@@ -37,7 +46,10 @@ export function EquipmentForm({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.cities().then(setCities).catch(() => setCities([]));
+    api
+      .cities()
+      .then(setCities)
+      .catch(() => setCities([]));
   }, []);
 
   const cityMatches = cityQuery.trim() ? cities.filter((c) => normalize(c.name).includes(normalize(cityQuery))).slice(0, 6) : [];
@@ -83,97 +95,103 @@ export function EquipmentForm({
 
   return (
     <View style={{ gap: space(4) }}>
-      <Field label="Nome da máquina" value={name} onChangeText={setName} placeholder="Retroescavadeira CASE 580N" error={errors.name} />
+      <Card title="A máquina">
+        <Field label="Nome da máquina" value={name} onChangeText={setName} placeholder="Retroescavadeira CASE 580N" error={errors.name} />
 
-      <View style={{ gap: space(2) }}>
-        <Field label="Tipo" value={category} onChangeText={setCategory} placeholder="Retroescavadeira" error={errors.category} />
-        <View style={styles.chips}>
-          {CATEGORIES.map((c) => (
-            <Pressable
-              key={c}
-              onPress={() => setCategory(c)}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: category === c }}
-              style={[styles.chip, category === c && styles.chipOn]}>
-              <Text style={styles.chipText}>{c}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-
-      <Field
-        label="Descrição"
-        value={description}
-        onChangeText={setDescription}
-        multiline
-        placeholder="Ano, horas de uso, cabine, implementos que acompanham…"
-      />
-
-      <View style={styles.pair}>
-        <Field
-          style={styles.half}
-          label="Valor do equipamento (R$)"
-          value={declared}
-          onChangeText={setDeclared}
-          keyboardType="decimal-pad"
-          placeholder="420.000,00"
-          error={errors.declared}
-          hint={`${declaredCents !== null ? `Entendido: ${money(declaredCents)}. ` : ''}O mesmo valor do documento. Ele define o porte, a taxa e o valor de um eventual dano.`}
-        />
-        <Field
-          style={styles.half}
-          label="Diária por unidade (R$)"
-          value={daily}
-          onChangeText={setDaily}
-          keyboardType="decimal-pad"
-          placeholder="1.350,00"
-          error={errors.daily}
-          hint={dailyPreview !== null ? `Entendido: ${money(dailyPreview)}.` : undefined}
-        />
-      </View>
-
-      <Field
-        label="Quantas unidades iguais você tem?"
-        value={units}
-        onChangeText={setUnits}
-        keyboardType="number-pad"
-        error={errors.units}
-        hint="Cada unidade pode ser alugada separadamente."
-      />
-
-      <View style={{ gap: space(2) }}>
-        <Field
-          label="Cidade onde a máquina fica"
-          value={cityQuery}
-          onChangeText={setCityQuery}
-          placeholder={place ? place.city : 'Digite para procurar'}
-          error={errors.city}
-        />
-        {cityMatches.length ? (
+        <View style={{ gap: space(2) }}>
+          <Field label="Tipo" value={category} onChangeText={setCategory} placeholder="Retroescavadeira" error={errors.category} />
           <View style={styles.chips}>
-            {cityMatches.map((c) => (
+            {CATEGORIES.map((c) => (
               <Pressable
-                key={`${c.name}-${c.uf}`}
-                accessibilityRole="button"
-                onPress={() => {
-                  setPlace({ city: `${c.name}/${c.uf}`, lat: c.lat, lon: c.lon });
-                  setCityQuery('');
-                }}
-                style={styles.chip}>
-                <Text style={styles.chipText}>
-                  {c.name}/{c.uf}
-                </Text>
+                key={c}
+                onPress={() => setCategory(c)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: category === c }}
+                style={[styles.chip, category === c && styles.chipOn]}>
+                <Text style={[styles.chipText, category === c && styles.chipTextOn]}>{c}</Text>
               </Pressable>
             ))}
           </View>
-        ) : null}
-        {place ? <T v="small">Selecionada: {place.city}</T> : null}
-      </View>
+        </View>
+
+        <Field
+          label="Descrição"
+          value={description}
+          onChangeText={setDescription}
+          multiline
+          placeholder="Ano, horas de uso, cabine, implementos que acompanham…"
+        />
+      </Card>
+
+      <Card title="Preço e unidades">
+        <View style={styles.pair}>
+          <Field
+            style={styles.half}
+            label="Valor do equipamento (R$)"
+            value={declared}
+            onChangeText={setDeclared}
+            keyboardType="decimal-pad"
+            placeholder="420.000,00"
+            error={errors.declared}
+            hint={`${declaredCents !== null ? `Entendido: ${money(declaredCents)}. ` : ''}O mesmo valor do documento. Ele define o porte, a taxa e o valor de um eventual dano.`}
+          />
+          <Field
+            style={styles.half}
+            label="Diária por unidade (R$)"
+            value={daily}
+            onChangeText={setDaily}
+            keyboardType="decimal-pad"
+            placeholder="1.350,00"
+            error={errors.daily}
+            hint={dailyPreview !== null ? `Entendido: ${money(dailyPreview)}.` : undefined}
+          />
+        </View>
+
+        <Field
+          label="Quantas unidades iguais você tem?"
+          value={units}
+          onChangeText={setUnits}
+          keyboardType="number-pad"
+          error={errors.units}
+          hint="Cada unidade pode ser alugada separadamente."
+        />
+      </Card>
+
+      <Card title="Onde ela fica">
+        <View style={{ gap: space(2) }}>
+          <Field
+            label="Cidade onde a máquina fica"
+            value={cityQuery}
+            onChangeText={setCityQuery}
+            placeholder={place ? place.city : 'Digite para procurar'}
+            error={errors.city}
+          />
+          {cityMatches.length ? (
+            <View style={styles.chips}>
+              {cityMatches.map((c) => (
+                <Pressable
+                  key={`${c.name}-${c.uf}`}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setPlace({ city: `${c.name}/${c.uf}`, lat: c.lat, lon: c.lon });
+                    setCityQuery('');
+                  }}
+                  style={styles.chip}>
+                  <Text style={styles.chipText}>
+                    {c.name}/{c.uf}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          {place ? <T v="small">Selecionada: {place.city}</T> : null}
+        </View>
+      </Card>
 
       {reviewFieldsChanged ? (
         <Notice tone="warn" title="O anúncio volta para análise">
-          Mudar o valor do equipamento ou o tipo exige nova verificação. Enquanto isso, a máquina sai da busca, e você vai gravar um vídeo novo com
-          outro código.
+          Mudar o valor do equipamento ou o tipo exige nova verificação. Enquanto isso, a máquina sai da busca, e você vai gravar um vídeo
+          novo com outro código.
         </Notice>
       ) : null}
 
@@ -186,16 +204,17 @@ export function EquipmentForm({
 const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
   chip: {
-    paddingHorizontal: space(3),
-    minHeight: 36,
+    paddingHorizontal: space(3.5),
+    minHeight: 40,
     justifyContent: 'center',
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     borderWidth: 1.5,
-    borderColor: colors.linha,
+    borderColor: colors.linhaForte,
     backgroundColor: colors.superficie,
   },
-  chipOn: { borderColor: colors.terracota, backgroundColor: colors.terracotaClara },
-  chipText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.barro },
+  chipOn: { borderColor: colors.barro, backgroundColor: colors.barro },
+  chipText: { fontFamily: fonts.medium, fontSize: 14, color: colors.carvao },
+  chipTextOn: { color: colors.branco, fontFamily: fonts.semibold },
   pair: { flexDirection: 'row', flexWrap: 'wrap', gap: space(4) },
   half: { flexGrow: 1, flexBasis: 240 },
 });

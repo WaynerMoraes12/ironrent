@@ -5,7 +5,21 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { api } from '@/api/client';
 import type { Balance, Booking, Equipment } from '@/api/types';
 import { BookingRow } from '@/components/BookingRow';
-import { AccountBar, Badge, Button, Empty, ErrorText, Loading, RequireAuth, Screen, T } from '@/components/ui';
+import {
+  AccountBar,
+  Badge,
+  Button,
+  Card,
+  Empty,
+  ErrorText,
+  Loading,
+  PageTitle,
+  Plate,
+  PlateValue,
+  RequireAuth,
+  Screen,
+  T,
+} from '@/components/ui';
 import { equipmentStatusLabel, equipmentTone, money } from '@/lib/format';
 import { colors, focusRing, fonts, radius, space, type } from '@/theme';
 
@@ -36,55 +50,69 @@ function Inner() {
     }, []),
   );
 
-  if (equipments === null) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
+  if (equipments === null)
+    return error ? (
+      <Screen>
+        <ErrorText error={error} />
+      </Screen>
+    ) : (
+      <Loading />
+    );
 
   const needsYou = received.filter((b) => b.status === 'PAGA' || b.status === 'EM_ANDAMENTO');
 
   return (
     <Screen>
-      <T v="title">Sou locador</T>
+      <PageTitle title="Sou locador" subtitle="Suas máquinas, as locações em curso e o que você tem a receber." />
 
       {balance ? (
-        <View style={styles.balance}>
+        <Plate style={styles.balance}>
           <View style={styles.balanceCell}>
-            <Text style={styles.balanceValue}>{money(balance.pending_cents)}</Text>
-            <T v="small">a receber, quando as locações em curso terminarem</T>
+            <PlateValue value={money(balance.pending_cents)} label="a receber, quando as locações em curso terminarem" />
           </View>
           <View style={styles.balanceCell}>
-            <Text style={[styles.balanceValue, { color: colors.oliva }]}>{money(balance.available_cents)}</Text>
-            <T v="small">já liberado para você</T>
+            <Text style={styles.available}>{money(balance.available_cents)}</Text>
+            <Text style={styles.availableLabel}>já liberado para você</Text>
           </View>
-        </View>
+        </Plate>
       ) : null}
 
-      <View>
-        <View style={styles.sectionHead}>
-          <T v="heading">Locações em curso</T>
-          <Button label="Ver todas" variant="ghost" onPress={() => router.push('/owner/bookings')} />
-        </View>
+      <Card title="Locações em curso" action={<Button label="Ver todas" variant="ghost" onPress={() => router.push('/owner/bookings')} />}>
         {needsYou.length ? (
-          needsYou.map((b) => <BookingRow key={b.id} b={b} perspective="locador" onPress={() => router.push(`/booking/${b.id}`)} />)
+          <View style={styles.list}>
+            {needsYou.map((b) => (
+              <BookingRow key={b.id} b={b} perspective="locador" onPress={() => router.push(`/booking/${b.id}`)} />
+            ))}
+          </View>
         ) : (
           <T v="small">Nenhuma retirada ou devolução pendente.</T>
         )}
-      </View>
+      </Card>
 
-      <View style={{ gap: space(2) }}>
+      <View style={{ gap: space(3) }}>
         <View style={styles.sectionHead}>
-          <T v="heading">Minhas máquinas</T>
+          <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>
+            Minhas máquinas
+          </Text>
         </View>
         {equipments.length === 0 ? (
-          <Empty
-            title="Anuncie sua primeira máquina"
-            text="Cadastre os dados, grave um vídeo curto para provar que ela é sua e libere as datas."
-          />
+          <Card>
+            <Empty
+              title="Anuncie sua primeira máquina"
+              text="Cadastre os dados, grave um vídeo curto para provar que ela é sua e libere as datas."
+            />
+          </Card>
         ) : (
           equipments.map((eq) => (
             <Pressable
               key={eq.id}
               accessibilityRole="link"
               onPress={() => router.push(`/owner/equipment/${eq.id}`)}
-              style={({ pressed, focused }: { pressed: boolean; focused?: boolean }) => [styles.eqRow, pressed && { opacity: 0.8 }, focused && focusRing]}>
+              style={({ pressed, focused }: { pressed: boolean; focused?: boolean }) => [
+                styles.eqRow,
+                pressed && { opacity: 0.85 },
+                focused && focusRing,
+              ]}>
               <View style={{ flex: 1, gap: space(1) }}>
                 <Text style={type.heading} numberOfLines={1}>
                   {eq.name}
@@ -110,19 +138,22 @@ function Inner() {
 }
 
 const styles = StyleSheet.create({
-  balance: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3) },
-  balanceCell: {
-    flexGrow: 1,
-    flexBasis: 200,
-    gap: space(1),
+  balance: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space(8), rowGap: space(5) },
+  balanceCell: { flexGrow: 1, flexBasis: 220, flexShrink: 1, minWidth: 0 },
+  available: { fontFamily: fonts.displayBlack, fontSize: 38, lineHeight: 40, color: '#B9D58F', fontVariant: ['tabular-nums'] },
+  availableLabel: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, color: colors.sobreEscuroApagado, marginTop: 2 },
+  list: { gap: space(2.5) },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space(2) },
+  sectionTitle: { fontFamily: fonts.displayBlack, fontSize: 30, lineHeight: 32, color: colors.barro },
+  eqRow: {
+    flexDirection: 'row',
+    gap: space(3.5),
     padding: space(4),
-    borderRadius: radius.md,
+    alignItems: 'center',
     backgroundColor: colors.superficie,
-    borderWidth: 1,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
     borderColor: colors.linha,
   },
-  balanceValue: { fontFamily: fonts.black, fontSize: 28, lineHeight: 34, color: colors.barro, fontVariant: ['tabular-nums'] },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  eqRow: { flexDirection: 'row', gap: space(3.5), paddingVertical: space(3.5), borderBottomWidth: 1, borderBottomColor: colors.linha, alignItems: 'center' },
-  rate: { fontFamily: fonts.bold, fontSize: 15, color: colors.carvao, fontVariant: ['tabular-nums'] },
+  rate: { fontFamily: fonts.displayBlack, fontSize: 22, lineHeight: 24, color: colors.barro, fontVariant: ['tabular-nums'] },
 });

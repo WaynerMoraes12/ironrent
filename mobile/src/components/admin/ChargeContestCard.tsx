@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/api/client';
 import type { Booking } from '@/api/types';
-import { Button, Divider, ErrorText, Field, Notice, Row, T } from '@/components/ui';
+import { Button, ErrorText, Field, Notice, Row, T } from '@/components/ui';
 import { addDays, dateRange, money, parseBR, toBR } from '@/lib/format';
-import { colors, radius, space } from '@/theme';
+import { colors, fonts, radius, space } from '@/theme';
 
 /** O cliente contestou uma cobrança que o locador lançou sozinho: não comparecimento ou diárias extras. */
 export function ChargeContestCard({ b, onDone }: { b: Booking; onDone: (message: string) => void }) {
@@ -36,10 +36,10 @@ export function ChargeContestCard({ b, onDone }: { b: Booking; onDone: (message:
 
   return (
     <View style={styles.card}>
-      <View style={{ gap: space(1) }}>
-        <T v="heading">
+      <View style={styles.head}>
+        <Text accessibilityRole="header" aria-level={2} style={styles.title}>
           Locação nº {b.id}: {b.equipment_name}
-        </T>
+        </Text>
         <T v="small">
           {dateRange(b.start_date, b.end_date)}, {b.units} unidade(s). Cliente: {b.customer_name}. Locador: {b.owner_name}.
         </T>
@@ -55,31 +55,59 @@ export function ChargeContestCard({ b, onDone }: { b: Booking; onDone: (message:
       )}
       {b.charge_contest_reason ? <Notice title="O que o cliente diz">{b.charge_contest_reason}</Notice> : null}
 
-      <Divider />
-      <T v="heading">Decisão</T>
-      {noShow ? (
-        <T v="small">Reverter devolve a 1ª diária ao cliente. Manter libera o valor para o locador.</T>
-      ) : (
-        <Field
-          label="Se reverter: data real da devolução"
-          value={returned}
-          onChangeText={setReturned}
-          placeholder="DD/MM/AAAA"
-          error={returned && !dateOk ? `Use uma data entre ${toBR(b.start_date)} e ${lastValid ? toBR(lastValid) : ''}.` : null}
-          hint="As diárias depois desta data são devolvidas ao cliente."
-        />
-      )}
+      <View style={styles.decision}>
+        <Text accessibilityRole="header" aria-level={3} style={styles.section}>
+          Decisão
+        </Text>
+        {noShow ? (
+          <T v="small">Reverter devolve a 1ª diária ao cliente. Manter libera o valor para o locador.</T>
+        ) : (
+          <Field
+            label="Se reverter: data real da devolução"
+            value={returned}
+            onChangeText={setReturned}
+            placeholder="DD/MM/AAAA"
+            error={returned && !dateOk ? `Use uma data entre ${toBR(b.start_date)} e ${lastValid ? toBR(lastValid) : ''}.` : null}
+            hint="As diárias depois desta data são devolvidas ao cliente."
+          />
+        )}
+      </View>
       <ErrorText error={error} />
       <View style={styles.actions}>
-        <Button label="Manter a cobrança" variant="secondary" loading={busy === 'manter'} onPress={() => decide(true)} style={styles.action} />
-        <Button label="Reverter e devolver" disabled={!dateOk} loading={busy === 'reverter'} onPress={() => decide(false)} style={styles.action} />
+        <Button
+          label="Manter a cobrança"
+          variant="secondary"
+          loading={busy === 'manter'}
+          onPress={() => decide(true)}
+          style={styles.action}
+        />
+        <Button
+          label="Reverter e devolver"
+          disabled={!dateOk}
+          loading={busy === 'reverter'}
+          onPress={() => decide(false)}
+          style={styles.action}
+        />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: space(4), padding: space(4), backgroundColor: colors.superficie, borderRadius: radius.md, borderWidth: 1, borderColor: colors.linha },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3) },
+  card: {
+    gap: space(4),
+    padding: space(5),
+    backgroundColor: colors.superficie,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    borderTopWidth: 4,
+    borderTopColor: colors.ambar,
+  },
+  head: { gap: space(1.5), paddingBottom: space(4), borderBottomWidth: 1, borderBottomColor: colors.linha },
+  title: { fontFamily: fonts.bold, fontSize: 19, lineHeight: 25, letterSpacing: -0.2, color: colors.carvao },
+  section: { fontFamily: fonts.displayBlack, fontSize: 26, lineHeight: 28, color: colors.barro },
+  decision: { gap: space(4), padding: space(4), borderRadius: radius.md, backgroundColor: colors.areia },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3), paddingTop: space(4), borderTopWidth: 1, borderTopColor: colors.linha },
   action: { flexGrow: 1, flexBasis: 160 },
 });

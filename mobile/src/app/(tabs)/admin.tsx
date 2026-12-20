@@ -10,7 +10,7 @@ import { LeadsPanel } from '@/components/admin/LeadsPanel';
 import { MoneyPanel } from '@/components/admin/MoneyPanel';
 import { PhotoReviewCard } from '@/components/admin/PhotoReviewCard';
 import { ReviewCard } from '@/components/admin/ReviewCard';
-import { Choice, Empty, ErrorText, Loading, Notice, RequireAuth, Screen, T } from '@/components/ui';
+import { Card, Choice, Empty, ErrorText, Loading, Notice, PageTitle, RequireAuth, Screen } from '@/components/ui';
 
 type View = 'fila' | 'fotos' | 'disputas' | 'dinheiro' | 'contatos';
 
@@ -49,7 +49,14 @@ function Inner() {
         <Empty title="Acesso restrito" text="Esta área é só para a equipe de moderação." />
       </Screen>
     );
-  if (queue === null || disputes === null || photos === null) return error ? <Screen><ErrorText error={error} /></Screen> : <Loading />;
+  if (queue === null || disputes === null || photos === null)
+    return error ? (
+      <Screen>
+        <ErrorText error={error} />
+      </Screen>
+    ) : (
+      <Loading />
+    );
 
   const done = (msg: string) => {
     setMessage(msg);
@@ -57,8 +64,8 @@ function Inner() {
   };
 
   return (
-    <Screen>
-      <T v="title">Moderação</T>
+    <Screen maxWidth={960}>
+      <PageTitle title="Moderação" subtitle="Anúncios, fotos, disputas, dinheiro parado e contatos que chegaram pelo site." />
       <Choice<View>
         value={view}
         onChange={(v) => {
@@ -84,13 +91,17 @@ function Inner() {
         queue.length ? (
           queue.map((eq) => <ReviewCard key={eq.id} eq={eq} onDone={done} />)
         ) : (
-          <Empty title="Fila vazia" text="Nenhum anúncio esperando análise." />
+          <Card>
+            <Empty title="Fila vazia" text="Nenhum anúncio esperando análise." />
+          </Card>
         )
       ) : view === 'fotos' ? (
         photos.length ? (
           photos.map((p) => <PhotoReviewCard key={p.photo.id} item={p} onDone={done} />)
         ) : (
-          <Empty title="Nenhuma foto nova" text="Fotos enviadas em anúncios já aprovados aparecem aqui antes de irem ao ar." />
+          <Card>
+            <Empty title="Nenhuma foto nova" text="Fotos enviadas em anúncios já aprovados aparecem aqui antes de irem ao ar." />
+          </Card>
         )
       ) : disputes.length ? (
         disputes.map((b) =>
@@ -101,7 +112,9 @@ function Inner() {
           ),
         )
       ) : (
-        <Empty title="Nenhuma disputa aberta" />
+        <Card>
+          <Empty title="Nenhuma disputa aberta" />
+        </Card>
       )}
     </Screen>
   );

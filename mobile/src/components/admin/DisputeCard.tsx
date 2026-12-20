@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { api, mediaUrl } from '@/api/client';
 import type { Booking } from '@/api/types';
-import { Button, Divider, ErrorText, Field, Notice, Row, T } from '@/components/ui';
+import { Button, ErrorText, Field, Notice, Row, T } from '@/components/ui';
 import { dateRange, money, parseBR, parsePct, toBR } from '@/lib/format';
-import { colors, radius, space } from '@/theme';
+import { colors, fonts, radius, space } from '@/theme';
 
 /** Vazio ou "0" = sem dano; senão o percentual de 0 a 100. */
 const decisionBps = (text: string) => (text.trim() === '' || Number(text.replace(',', '.')) === 0 ? 0 : parsePct(text));
@@ -45,10 +45,10 @@ export function DisputeCard({ b, onDone }: { b: Booking; onDone: (message: strin
 
   return (
     <View style={styles.card}>
-      <View style={{ gap: space(1) }}>
-        <T v="heading">
+      <View style={styles.head}>
+        <Text accessibilityRole="header" aria-level={2} style={styles.title}>
           Locação nº {b.id}: {b.equipment_name}
-        </T>
+        </Text>
         <T v="small">
           {dateRange(b.start_date, b.end_date)}, {b.units} unidade(s). Cliente: {b.customer_name}. Locador: {b.owner_name}.
         </T>
@@ -66,7 +66,11 @@ export function DisputeCard({ b, onDone }: { b: Booking; onDone: (message: strin
               </T>
               {d.description ? <T v="small">{d.description}</T> : null}
               {d.photo_url ? (
-                <Image source={{ uri: mediaUrl(d.photo_url) }} style={styles.photo} accessibilityLabel={`Foto do dano na unidade ${d.unit_index + 1}`} />
+                <Image
+                  source={{ uri: mediaUrl(d.photo_url) }}
+                  style={styles.photo}
+                  accessibilityLabel={`Foto do dano na unidade ${d.unit_index + 1}`}
+                />
               ) : null}
             </View>
           ))}
@@ -75,37 +79,58 @@ export function DisputeCard({ b, onDone }: { b: Booking; onDone: (message: strin
         <T v="small">O locador não registrou a devolução: o cliente diz que devolveu e o caso veio direto para cá.</T>
       )}
 
-      <Divider />
-      <T v="heading">Decisão</T>
-      {needsDate ? (
-        <Field
-          label="Data em que a máquina foi devolvida"
-          value={returned}
-          onChangeText={setReturned}
-          placeholder="DD/MM/AAAA"
-          error={returned && !returnedIso ? 'Use DD/MM/AAAA.' : null}
-          hint="Dias depois da data combinada viram diárias extras para o cliente."
-        />
-      ) : null}
-      {pcts.map((text, i) => (
-        <Field
-          key={i}
-          label={`Unidade ${i + 1}: percentual de dano (%)`}
-          value={text}
-          onChangeText={(t) => setPcts((all) => all.map((x, j) => (j === i ? t : x)))}
-          keyboardType="decimal-pad"
-          error={parsed[i] === null ? 'Use um número de 0 a 100.' : null}
-        />
-      ))}
-      <Row label="Cobrança de dano ao cliente" value={money(total)} strong />
+      <View style={styles.decision}>
+        <Text accessibilityRole="header" aria-level={3} style={styles.section}>
+          Decisão
+        </Text>
+        {needsDate ? (
+          <Field
+            label="Data em que a máquina foi devolvida"
+            value={returned}
+            onChangeText={setReturned}
+            placeholder="DD/MM/AAAA"
+            error={returned && !returnedIso ? 'Use DD/MM/AAAA.' : null}
+            hint="Dias depois da data combinada viram diárias extras para o cliente."
+          />
+        ) : null}
+        {pcts.map((text, i) => (
+          <Field
+            key={i}
+            label={`Unidade ${i + 1}: percentual de dano (%)`}
+            value={text}
+            onChangeText={(t) => setPcts((all) => all.map((x, j) => (j === i ? t : x)))}
+            keyboardType="decimal-pad"
+            error={parsed[i] === null ? 'Use um número de 0 a 100.' : null}
+          />
+        ))}
+        <Row label="Cobrança de dano ao cliente" value={money(total)} strong />
+      </View>
       <ErrorText error={error} />
-      <Button label={total ? `Decidir e cobrar ${money(total)}` : 'Decidir sem cobrança de dano'} disabled={invalid} loading={busy} onPress={resolve} />
+      <Button
+        label={total ? `Decidir e cobrar ${money(total)}` : 'Decidir sem cobrança de dano'}
+        disabled={invalid}
+        loading={busy}
+        onPress={resolve}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: space(4), padding: space(4), backgroundColor: colors.superficie, borderRadius: radius.md, borderWidth: 1, borderColor: colors.linha },
-  item: { gap: space(1.5), paddingLeft: space(3), borderLeftWidth: 3, borderLeftColor: colors.ambar },
+  card: {
+    gap: space(4),
+    padding: space(5),
+    backgroundColor: colors.superficie,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    borderTopWidth: 4,
+    borderTopColor: colors.ambar,
+  },
+  head: { gap: space(1.5), paddingBottom: space(4), borderBottomWidth: 1, borderBottomColor: colors.linha },
+  title: { fontFamily: fonts.bold, fontSize: 19, lineHeight: 25, letterSpacing: -0.2, color: colors.carvao },
+  section: { fontFamily: fonts.displayBlack, fontSize: 26, lineHeight: 28, color: colors.barro },
+  decision: { gap: space(4), padding: space(4), borderRadius: radius.md, backgroundColor: colors.areia },
+  item: { gap: space(1.5), paddingLeft: space(4), borderLeftWidth: 4, borderLeftColor: colors.ambar },
   photo: { width: 220, height: 150, borderRadius: radius.md, backgroundColor: colors.linha },
 });

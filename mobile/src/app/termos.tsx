@@ -4,7 +4,7 @@ import { Text } from 'react-native';
 import { api } from '@/api/client';
 import type { Term } from '@/api/types';
 import { useSiteConfig } from '@/components/site/SiteConfig';
-import { H1, H2, P, Prose, SitePage } from '@/components/site/SitePage';
+import { H2, P, PageHero, Prose, SitePage } from '@/components/site/SitePage';
 import { colors, fonts } from '@/theme';
 
 const SECTIONS: [string, string[]][] = [
@@ -70,8 +70,8 @@ export default function Termos() {
   }, []);
   return (
     <SitePage title="Termos de uso" description="As regras do IronRent para quem aluga e para quem anuncia máquinas pesadas." path="/termos">
+      <PageHero title="Termos de uso" />
       <Prose>
-        <H1>Termos de uso</H1>
         <P>
           Estes termos valem para o uso do site e do app IronRent{company.name ? `, operados por ${company.name}` : ''}
           {company.cnpj ? `, CNPJ ${company.cnpj}` : ''}.
@@ -81,7 +81,7 @@ export default function Termos() {
         ))}
         {term ? (
           <>
-            <H2>Termo de responsabilidade do locatário</H2>
+            <H2 small>Termo de responsabilidade do locatário</H2>
             <P>Aceito pelo cliente em cada reserva (versão {term.version}):</P>
             <Text style={{ fontFamily: fonts.regular, fontSize: 15, lineHeight: 23, color: colors.carvao }}>{term.text}</Text>
           </>
@@ -94,7 +94,7 @@ export default function Termos() {
 function Section({ title, paragraphs }: { title: string; paragraphs: string[] }) {
   return (
     <>
-      <H2>{title}</H2>
+      <H2 small>{title}</H2>
       {paragraphs.map((p) => (
         <P key={p}>{p}</P>
       ))}

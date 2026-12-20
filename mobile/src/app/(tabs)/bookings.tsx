@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { api } from '@/api/client';
 import type { Booking } from '@/api/types';
 import { BookingRow } from '@/components/BookingRow';
-import { AccountBar, Button, Empty, ErrorText, Loading, RequireAuth, Screen, T } from '@/components/ui';
+import { AccountBar, Button, Empty, ErrorText, Loading, PageTitle, RequireAuth, Screen } from '@/components/ui';
 
 export default function MyBookings() {
   return (
@@ -21,13 +21,16 @@ function MyBookingsInner() {
 
   useFocusEffect(
     useCallback(() => {
-      api.myBookings().then(setItems).catch((e) => setError((e as Error).message));
+      api
+        .myBookings()
+        .then(setItems)
+        .catch((e) => setError((e as Error).message));
     }, []),
   );
 
   return (
     <Screen>
-      <T v="title">Minhas locações</T>
+      <PageTitle title="Minhas locações" subtitle="Pré-reservas, locações em andamento e o histórico das máquinas que você alugou." />
       <ErrorText error={error} />
       {items === null ? (
         <Loading />

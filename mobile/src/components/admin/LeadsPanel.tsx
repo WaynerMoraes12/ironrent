@@ -9,12 +9,21 @@ import { toBR } from '@/lib/format';
 import { colors, radius, space } from '@/theme';
 
 const KIND: Record<LeadKind, string> = { ALERTA: 'Quer alugar', LOCADOR: 'Quer anunciar', CONTATO: 'Mensagem' };
-const STATUS: Record<LeadStatus, string> = { NOVO: 'Novo', EM_CONTATO: 'Em contato', CONVERTIDO: 'Virou cliente', DESCARTADO: 'Descartado' };
-const STATUS_TONE: Record<LeadStatus, 'brand' | 'warn' | 'ok' | 'neutral'> = { NOVO: 'brand', EM_CONTATO: 'warn', CONVERTIDO: 'ok', DESCARTADO: 'neutral' };
+const STATUS: Record<LeadStatus, string> = {
+  NOVO: 'Novo',
+  EM_CONTATO: 'Em contato',
+  CONVERTIDO: 'Virou cliente',
+  DESCARTADO: 'Descartado',
+};
+const STATUS_TONE: Record<LeadStatus, 'brand' | 'warn' | 'ok' | 'neutral'> = {
+  NOVO: 'brand',
+  EM_CONTATO: 'warn',
+  CONVERTIDO: 'ok',
+  DESCARTADO: 'neutral',
+};
 
 type KindFilter = LeadKind | 'TODOS';
 type StatusFilter = LeadStatus | 'TODOS';
-
 
 /** De onde veio o contato, no nome que a equipe reconhece. */
 const SOURCE_LABEL: Record<string, string> = {
@@ -77,9 +86,14 @@ export function LeadsPanel() {
         label="Situação"
         value={status}
         onChange={setStatus}
-        options={[{ value: 'TODOS', label: 'Todas' }, ...(Object.keys(STATUS) as LeadStatus[]).map((s) => ({ value: s, label: STATUS[s] }))]}
+        options={[
+          { value: 'TODOS', label: 'Todas' },
+          ...(Object.keys(STATUS) as LeadStatus[]).map((s) => ({ value: s, label: STATUS[s] })),
+        ]}
       />
-      {Platform.OS === 'web' ? <Button label="Exportar CSV" variant="secondary" onPress={exportCsv} style={{ alignSelf: 'flex-start' }} /> : null}
+      {Platform.OS === 'web' ? (
+        <Button label="Exportar CSV" variant="secondary" onPress={exportCsv} style={{ alignSelf: 'flex-start' }} />
+      ) : null}
       <ErrorText error={error} />
       {leads === null ? (
         <Loading />
@@ -101,19 +115,11 @@ export function LeadsPanel() {
               {l.email}
               {l.phone ? `  ·  ${l.phone}` : ''}
             </T>
-            {l.machine || l.city ? (
-              <T v="body">
-                {[l.machine, l.city].filter(Boolean).join(' — ')}
-              </T>
-            ) : null}
+            {l.machine || l.city ? <T v="body">{[l.machine, l.city].filter(Boolean).join(' — ')}</T> : null}
             {l.message ? <T v="body">{l.message}</T> : null}
             <View style={styles.actions}>
               {l.phone ? (
-                <Button
-                  label="WhatsApp"
-                  variant="ghost"
-                  onPress={() => Linking.openURL(`https://wa.me/${l.phone!.replace(/\D/g, '')}`)}
-                />
+                <Button label="WhatsApp" variant="ghost" onPress={() => Linking.openURL(`https://wa.me/${l.phone!.replace(/\D/g, '')}`)} />
               ) : null}
               <Button label="E-mail" variant="ghost" onPress={() => Linking.openURL(`mailto:${l.email}`)} />
               {(Object.keys(STATUS) as LeadStatus[])
@@ -125,14 +131,24 @@ export function LeadsPanel() {
           </View>
         ))
       ) : (
-        <Empty title="Nenhum contato aqui" text="Contatos deixados no site (aviso de máquina, locadores e mensagens) aparecem nesta lista." />
+        <Empty
+          title="Nenhum contato aqui"
+          text="Contatos deixados no site (aviso de máquina, locadores e mensagens) aparecem nesta lista."
+        />
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: space(2), padding: space(4), borderRadius: radius.lg, backgroundColor: colors.superficie, borderWidth: 1, borderColor: colors.linha },
+  card: {
+    gap: space(2.5),
+    padding: space(5),
+    borderRadius: radius.lg,
+    backgroundColor: colors.superficie,
+    borderWidth: 1,
+    borderColor: colors.linha,
+  },
   head: { flexDirection: 'row', alignItems: 'center', gap: space(2), flexWrap: 'wrap' },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(1) },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(2), paddingTop: space(3), borderTopWidth: 1, borderTopColor: colors.linha },
 });

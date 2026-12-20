@@ -20,16 +20,12 @@ export function EquipmentRow({ item, selected, onPress }: { item: SearchResult; 
         pressed && { opacity: 0.8 },
         focused && focusRing,
       ]}>
-      <View style={styles.distance}>
-        {distance ? (
-          <>
-            <Text style={styles.distNum}>{distance.replace(' km', '')}</Text>
-            <Text style={styles.distUnit}>km</Text>
-          </>
-        ) : (
-          <Text style={styles.distUnit}>—</Text>
-        )}
-      </View>
+      {distance ? (
+        <View style={styles.distance}>
+          <Text style={styles.distNum}>{distance.replace(' km', '')}</Text>
+          <Text style={styles.distUnit}>km</Text>
+        </View>
+      ) : null}
       <View style={styles.thumb}>
         {item.photos.length ? (
           <Image source={mediaUrl(item.photos[0].url)} style={styles.thumbImg} contentFit="contain" />
@@ -64,29 +60,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space(3.5),
     paddingVertical: space(3.5),
-    paddingHorizontal: space(3),
-    borderBottomWidth: 1,
-    borderBottomColor: colors.linha,
-  },
-  selected: { backgroundColor: colors.terracotaClara },
-  distance: { width: 56, alignItems: 'flex-end' },
-  distNum: { fontFamily: fonts.black, fontSize: 24, lineHeight: 26, color: colors.terracota, fontVariant: ['tabular-nums'] },
-  distUnit: { fontFamily: fonts.semibold, fontSize: 12, color: colors.terracota },
-  thumb: {
-    width: 76,
-    height: 57,
-    borderRadius: radius.sm,
-    borderWidth: 1,
+    paddingHorizontal: space(3.5),
+    marginHorizontal: space(5),
+    marginBottom: space(2.5),
+    backgroundColor: colors.superficie,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
     borderColor: colors.linha,
-    backgroundColor: colors.branco,
+  },
+  selected: { borderColor: colors.terracota, backgroundColor: '#FFF8F5' },
+  distance: { width: 52, alignItems: 'center' },
+  distNum: { fontFamily: fonts.displayBlack, fontSize: 30, lineHeight: 30, color: colors.terracota, fontVariant: ['tabular-nums'] },
+  distUnit: { fontFamily: fonts.bold, fontSize: 12, color: colors.terracota },
+  thumb: {
+    width: 84,
+    height: 63,
+    borderRadius: radius.md,
+    backgroundColor: colors.concretoEscuro,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  thumbImg: { width: '100%', height: '100%' },
+  thumbImg: { width: '100%', height: '100%', backgroundColor: colors.branco },
   noPhoto: { fontFamily: fonts.medium, fontSize: 11, color: colors.apagado },
   body: { flex: 1, gap: 2 },
-  meta: { fontFamily: fonts.medium, fontSize: 12, color: colors.oliva, marginTop: 2 },
+  meta: { fontFamily: fonts.semibold, fontSize: 12, color: colors.oliva, marginTop: 2 },
   price: { alignItems: 'flex-end' },
-  priceValue: { fontFamily: fonts.bold, fontSize: 16, color: colors.carvao, fontVariant: ['tabular-nums'] },
+  priceValue: { fontFamily: fonts.displayBlack, fontSize: 22, lineHeight: 24, color: colors.barro, fontVariant: ['tabular-nums'] },
 });
