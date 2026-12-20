@@ -1,6 +1,6 @@
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, Linking, StyleSheet, View } from 'react-native';
 
 import { api, mediaUrl } from '@/api/client';
 import type { Booking } from '@/api/types';
@@ -169,6 +169,20 @@ function BookingInner() {
       {isCustomer && b.status === 'PRE_RESERVADA' ? (
         <Button label="Pagar agora" onPress={() => router.push(`/booking/${b.id}/pay`)} />
       ) : null}
+      {b.charge_requests
+        .filter((c) => c.status === 'PENDENTE')
+        .map((c) => (
+          <View key={c.id} style={{ gap: space(2) }}>
+            <Notice tone="warn" title={c.kind === 'DANO' ? 'Pagamento do dano' : 'Pagamento das diárias extras'}>
+              {isCustomer
+                ? `Falta pagar ${money(c.amount_cents)}. O repasse ao locador espera este pagamento.`
+                : `O cliente ainda não pagou ${money(c.amount_cents)}. O seu repasse desta locação sai depois desse pagamento.`}
+            </Notice>
+            {isCustomer && c.payment_url ? (
+              <Button label={`Pagar ${money(c.amount_cents)}`} onPress={() => Linking.openURL(c.payment_url!)} />
+            ) : null}
+          </View>
+        ))}
       {isCustomer && (b.status === 'PRE_RESERVADA' || (b.status === 'PAGA' && now < b.start_date)) ? (
         <Button label="Cancelar locação" variant="secondary" loading={busy === 'cancel'} onPress={() => act('cancel', () => api.cancel(b.id))} />
       ) : null}

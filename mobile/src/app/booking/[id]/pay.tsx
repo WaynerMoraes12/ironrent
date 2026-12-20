@@ -1,9 +1,11 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
 
 import { api } from '@/api/client';
 import type { Booking } from '@/api/types';
+import { useAuth } from '@/auth/AuthContext';
+import { useSiteConfig } from '@/components/site/SiteConfig';
 import { Button, Choice, DemoBanner, ErrorText, Field, Loading, RequireAuth, Row, Screen, T } from '@/components/ui';
 import { dateRange, money } from '@/lib/format';
 import { space } from '@/theme';
@@ -38,6 +40,8 @@ function PayInner() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const countdown = useCountdown(b?.expires_at ?? null);
+  const { payments } = useSiteConfig();
+  const { user } = useAuth();
 
   useEffect(() => {
     api.booking(Number(id)).then(setB).catch((e) => setError((e as Error).message));
@@ -64,6 +68,72 @@ function PayInner() {
         <Stack.Screen options={{ title: 'Pagamento' }} />
         <T v="title">Esta locação não está aguardando pagamento.</T>
         <Button label="Ver locação" onPress={() => router.replace(`/booking/${b.id}`)} />
+      </Screen>
+    );
+  }
+
+  if (payments === 'asaas') {
+    // Gateway: o pagamento acontece na página do Asaas; a confirmação chega pelo webhook.
+    const openGateway = async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        const nb = await api.pay(b.id, 'PIX');
+        setB(nb);
+        if (nb.status !== 'PRE_RESERVADA') return router.replace(`/booking/${b.id}`);
+        if (nb.payment_url) await Linking.openURL(nb.payment_url);
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    const refresh = async () => {
+      setBusy(true);
+      try {
+        const nb = await api.booking(b.id);
+        setB(nb);
+        if (nb.status !== 'PRE_RESERVADA') router.replace(`/booking/${b.id}`);
+        else setError('Ainda não recebemos a confirmação. O Pix costuma confirmar em segundos; o cartão, em até alguns minutos.');
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <Screen maxWidth={520}>
+        <Stack.Screen options={{ title: 'Pagamento' }} />
+        <DemoBanner />
+        <T v="title">{b.equipment_name}</T>
+        <T v="body">
+          {dateRange(b.start_date, b.end_date)}, {b.units} unidade(s).
+        </T>
+        <Row label="Total" value={money(b.subtotal_cents)} strong />
+        {countdown ? (
+          <T v="small">{countdown.expired ? 'A pré-reserva expirou. Faça uma nova reserva.' : `A máquina está segura por mais ${countdown.text}.`}</T>
+        ) : null}
+        {!user?.cpf_cnpj ? (
+          <>
+            <T v="body">Para emitir a cobrança, precisamos do seu CPF ou CNPJ.</T>
+            <Button label="Informar CPF ou CNPJ" onPress={() => router.push('/conta')} />
+          </>
+        ) : (
+          <>
+            <T v="small">
+              O pagamento abre na página segura do Asaas, o processador de pagamentos do IronRent. Escolha Pix ou cartão. O valor fica retido até a
+              devolução da máquina.
+            </T>
+            <ErrorText error={error} />
+            <Button
+              label={b.payment_url ? 'Abrir a página de pagamento' : `Pagar ${money(b.subtotal_cents)}`}
+              onPress={openGateway}
+              loading={busy}
+              disabled={countdown?.expired}
+            />
+            {b.payment_url ? <Button label="Já paguei" variant="secondary" onPress={refresh} disabled={busy} /> : null}
+          </>
+        )}
       </Screen>
     );
   }

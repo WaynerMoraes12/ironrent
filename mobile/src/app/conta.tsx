@@ -1,0 +1,206 @@
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { api } from '@/api/client';
+import type { Balance, Payout, User } from '@/api/types';
+import { useAuth } from '@/auth/AuthContext';
+import { Seo } from '@/components/site/SitePage';
+import { Badge, Button, Choice, Divider, ErrorText, Field, Notice, RequireAuth, Row, Screen, T } from '@/components/ui';
+import { formatCpfCnpj, normalizePhone, normalizePix, PIX_KINDS, validCpfCnpj, type PixKind } from '@/lib/br';
+import { money, parseMoney, toBR } from '@/lib/format';
+import { space } from '@/theme';
+
+const PAYOUT_LABEL: Record<Payout['status'], [string, 'ok' | 'warn' | 'bad' | 'neutral']> = {
+  CONCLUIDO: ['Concluído', 'ok'],
+  PENDENTE: ['Em andamento', 'warn'],
+  AGUARDANDO_CHAVE: ['Esperando sua chave Pix', 'warn'],
+  FALHOU: ['Não concluído', 'bad'],
+};
+
+export default function Conta() {
+  return (
+    <>
+      <Seo title="Minha conta" path="/conta" noindex />
+      <RequireAuth why="Entre para ver seus dados, sua chave Pix e seu saldo.">
+        <ContaInner />
+      </RequireAuth>
+    </>
+  );
+}
+
+function ContaInner() {
+  const { user, signOut } = useAuth();
+  const router = useRouter();
+  return (
+    <Screen maxWidth={640}>
+      <T v="display">Minha conta</T>
+      <T v="body">{user!.email}</T>
+      <ProfileForm user={user!} />
+      <Divider />
+      <Money />
+      <Divider />
+      <Button
+        label="Sair da conta"
+        variant="ghost"
+        onPress={async () => {
+          await signOut();
+          router.replace('/');
+        }}
+        style={{ alignSelf: 'flex-start' }}
+      />
+    </Screen>
+  );
+}
+
+function ProfileForm({ user }: { user: User }) {
+  const { replaceUser } = useAuth();
+  const [name, setName] = useState(user.name);
+  const [phone, setPhone] = useState(user.phone ?? '');
+  const [doc, setDoc] = useState(formatCpfCnpj(user.cpf_cnpj ?? ''));
+  const [pixKind, setPixKind] = useState<PixKind>(user.pix_key_type ?? 'CPF');
+  const [pix, setPix] = useState(user.pix_key ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  async function save() {
+    setError(null);
+    setSaved(false);
+    if (name.trim().length < 2) return setError('Diga seu nome.');
+    const phoneNorm = phone.trim() ? normalizePhone(phone) : null;
+    if (phone.trim() && !phoneNorm) return setError('Confira o telefone, com DDD.');
+    if (doc.trim() && !validCpfCnpj(doc)) return setError('CPF ou CNPJ inválido. Confira os números.');
+    const pixNorm = pix.trim() ? normalizePix(pix, pixKind) : null;
+    if (pixNorm?.error) return setError(`Chave Pix: ${pixNorm.error}`);
+    setBusy(true);
+    try {
+      const u = await api.updateProfile({
+        name: name.trim(),
+        phone: phoneNorm,
+        cpf_cnpj: doc.trim() ? doc : null,
+        pix_key: pixNorm ? pixNorm.key : null,
+        pix_key_type: pixNorm ? pixKind : null,
+      });
+      replaceUser(u);
+      setSaved(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View style={styles.section}>
+      <T v="title">Seus dados</T>
+      <Field label="Nome" value={name} onChangeText={setName} autoComplete="name" />
+      <Field label="Telefone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="(11) 98765-4321" autoComplete="tel" />
+      <Field
+        label="CPF ou CNPJ"
+        value={doc}
+        onChangeText={(t) => setDoc(formatCpfCnpj(t))}
+        keyboardType="number-pad"
+        hint="Obrigatório para pagar uma locação."
+      />
+      <Choice label="Tipo da chave Pix" value={pixKind} onChange={setPixKind} options={PIX_KINDS} />
+      <Field
+        label="Chave Pix"
+        value={pix}
+        onChangeText={setPix}
+        autoCapitalize="none"
+        hint="Para receber saques e valores a devolver. Use uma chave em seu nome."
+      />
+      <ErrorText error={error} />
+      {saved ? <Notice tone="ok">Dados salvos.</Notice> : null}
+      <Button label="Salvar dados" onPress={save} loading={busy} style={{ alignSelf: 'flex-start' }} />
+    </View>
+  );
+}
+
+function Money() {
+  const { user } = useAuth();
+  const [balance, setBalance] = useState<Balance | null>(null);
+  const [payouts, setPayouts] = useState<Payout[]>([]);
+  const [amount, setAmount] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api.balance().then(setBalance).catch(() => setBalance(null));
+    api.withdrawals().then(setPayouts).catch(() => setPayouts([]));
+  }, []);
+  useEffect(load, [load]);
+
+  async function withdraw() {
+    setError(null);
+    const cents = parseMoney(amount);
+    if (!cents) return setError('Digite o valor do saque.');
+    setBusy(true);
+    try {
+      await api.withdraw(cents);
+      setAmount('');
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const available = balance?.available_cents ?? 0;
+  return (
+    <View style={styles.section}>
+      <T v="title">Saldo e saques</T>
+      {balance ? (
+        <View style={{ gap: space(2) }}>
+          <Row label="Disponível para saque" value={money(available)} strong />
+          <Row label="A liberar (locações em andamento ou em prazo de contestação)" value={money(balance.pending_cents)} />
+        </View>
+      ) : null}
+      {available > 0 ? (
+        user?.pix_key ? (
+          <View style={styles.withdraw}>
+            <Field label="Valor do saque (R$)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={{ flexBasis: 200, flexGrow: 1 }} />
+            <Button label="Sacar por Pix" onPress={withdraw} loading={busy} />
+            <Button label="Tudo" variant="ghost" onPress={() => setAmount((available / 100).toFixed(2).replace('.', ','))} />
+          </View>
+        ) : (
+          <Notice tone="warn">Cadastre sua chave Pix acima para sacar.</Notice>
+        )
+      ) : null}
+      <ErrorText error={error} />
+      {payouts.length ? (
+        <View style={{ gap: space(3) }}>
+          <T v="heading">Transferências</T>
+          {payouts.map((p) => {
+            const [label, tone] = PAYOUT_LABEL[p.status];
+            return (
+              <View key={p.id} style={styles.payout}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T v="body">
+                    {p.kind === 'SAQUE' ? 'Saque' : 'Multa por cancelamento do locador'} de {money(p.amount_cents)}
+                  </T>
+                  <T v="small">
+                    {toBR(p.created_at)}
+                    {p.pix_key ? `, para ${p.pix_key}` : ''}
+                    {p.fail_reason ? `. ${p.fail_reason}` : ''}
+                  </T>
+                </View>
+                <Badge label={label} tone={tone} />
+              </View>
+            );
+          })}
+        </View>
+      ) : (
+        <T v="small">Nenhuma transferência ainda.</T>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { gap: space(4) },
+  withdraw: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: space(3) },
+  payout: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
+});

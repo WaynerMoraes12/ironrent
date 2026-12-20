@@ -8,13 +8,15 @@ import { useAuth } from '@/auth/AuthContext';
 import { AvailabilityStrip, StripLegend, type Range } from '@/components/AvailabilityStrip';
 import { Badge, Button, Choice, Divider, ErrorText, Loading, Notice, Row, T } from '@/components/ui';
 import { PhotoGallery } from '@/components/photos/PhotoGallery';
+import { Seo } from '@/components/site/Seo';
 import { VideoProof } from '@/components/VideoProof';
 import { addDays, dateRange, money, parseISODate, sizeLabel, today } from '@/lib/format';
 import { colors, fonts, space } from '@/theme';
 
 const HORIZON_DAYS = 90;
 
-export function EquipmentDetail({ id }: { id: number }) {
+/** withSeo: título e descrição da página da máquina (só na página própria dela, não no painel da busca). */
+export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean }) {
   const router = useRouter();
   const { user } = useAuth();
   const [eq, setEq] = useState<Equipment | null>(null);
@@ -60,6 +62,13 @@ export function EquipmentDetail({ id }: { id: number }) {
 
   return (
     <View style={styles.wrap}>
+      {withSeo ? (
+        <Seo
+          title={`${eq.name} para alugar em ${eq.city}`}
+          description={`${eq.category} em ${eq.city}: ${money(eq.daily_rate_cents)} por dia. Veja a agenda e pré-reserve no IronRent.`}
+          path={`/equipment/${eq.id}`}
+        />
+      ) : null}
       <PhotoGallery photos={eq.photos} name={eq.name} />
       <View style={{ gap: space(2) }}>
         <T v="display" style={styles.name}>

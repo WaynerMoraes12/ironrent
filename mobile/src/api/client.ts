@@ -8,11 +8,18 @@ import type {
   CalendarDay,
   City,
   Equipment,
+  Lead,
+  LeadInput,
+  LeadKind,
+  LeadStatus,
   Media,
   MediaKind,
+  Payout,
   Photo,
   PickedFile,
+  Profile,
   SearchResult,
+  SiteConfig,
   Term,
   User,
 } from './types';
@@ -41,6 +48,9 @@ export async function saveToken(value: string | null) {
   if (value) await AsyncStorage.setItem(TOKEN_KEY, value);
   else await AsyncStorage.removeItem(TOKEN_KEY);
 }
+
+/** Lê o token salvo (para baixar arquivos protegidos, como o CSV de contatos). */
+export const currentToken = () => token;
 
 export function mediaUrl(path: string) {
   return path.startsWith('http') ? path : `${API_URL}${path}`;
@@ -117,6 +127,17 @@ export const api = {
     request<{ token: string; user: User }>('POST', '/auth/register', { email, name, password }),
   login: (email: string, password: string) => request<{ token: string; user: User }>('POST', '/auth/login', { email, password }),
   me: () => request<User>('GET', '/auth/me'),
+  updateProfile: (data: Profile) => request<User>('PATCH', '/me', data),
+  forgotPassword: (email: string) => request<void>('POST', '/auth/forgot', { email }),
+  resetPassword: (resetToken: string, password: string) => request<void>('POST', '/auth/reset', { token: resetToken, password }),
+  withdrawals: () => request<Payout[]>('GET', '/me/withdrawals'),
+  withdraw: (amount_cents: number) => request<Payout>('POST', '/me/withdrawals', { amount_cents }),
+
+  // site
+  config: () => request<SiteConfig>('GET', '/config'),
+  sendLead: (data: LeadInput) => request<{ ok: true }>('POST', '/leads', data),
+  confirmAlert: (t: string) => request<void>('POST', '/leads/confirm', { token: t }),
+  cancelAlert: (t: string) => request<void>('POST', '/leads/unsubscribe', { token: t }),
 
   // catálogo
   cities: () => request<City[]>('GET', '/cities'),
@@ -184,6 +205,14 @@ export const api = {
     request<Booking>('POST', `/admin/bookings/${id}/resolve-charge`, { uphold, returned_date }),
   reject: (id: number, reason: string) => request<Equipment>('POST', `/admin/equipments/${id}/reject`, { reason }),
   disputes: () => request<Booking[]>('GET', '/admin/disputes'),
+  leads: (p: { kind?: LeadKind; status?: LeadStatus }) => request<Lead[]>('GET', `/admin/leads${qs(p)}`),
+  setLeadStatus: (id: number, status: LeadStatus) => request<Lead>('PATCH', `/admin/leads/${id}`, { status }),
+  /** CSV dos contatos (com o token, pois a rota é da moderação) */
+  leadsCsv: async (p: { kind?: LeadKind; status?: LeadStatus }) => {
+    const res = await fetch(`${API_URL}/admin/leads.csv${qs(p)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new ApiError(res.status, 'Não foi possível exportar os contatos.');
+    return res.blob();
+  },
   resolve: (id: number, items: { unit_index: number; pct_bps: number }[], returned_date?: string) =>
     request<Booking>('POST', `/admin/bookings/${id}/resolve`, { items, returned_date }),
 };

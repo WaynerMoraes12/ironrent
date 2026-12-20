@@ -4,7 +4,7 @@ import { View } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
 import { Button, ErrorText, Field, Notice, Screen, T } from '@/components/ui';
-import { space } from '@/theme';
+import { colors, fonts, space } from '@/theme';
 
 export default function Login() {
   const { signIn } = useAuth();
@@ -37,6 +37,9 @@ export default function Login() {
         <Field label="Senha" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" onSubmitEditing={submit} />
         <ErrorText error={error} />
         <Button label="Entrar" onPress={submit} loading={busy} disabled={!email || !password} />
+        <Link href="/esqueci-senha" style={{ alignSelf: 'center', color: colors.terracota, fontFamily: fonts.medium }}>
+          Esqueci minha senha
+        </Link>
         <Link href="/register" style={{ alignSelf: 'center' }}>
           <T v="small">Ainda não tem conta? Criar conta</T>
         </Link>

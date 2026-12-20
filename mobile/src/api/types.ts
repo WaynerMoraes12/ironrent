@@ -25,6 +25,82 @@ export interface User {
   email: string;
   name: string;
   is_admin: boolean;
+  phone: string | null;
+  cpf_cnpj: string | null;
+  pix_key: string | null;
+  pix_key_type: 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'EVP' | null;
+}
+
+export interface Profile {
+  name?: string;
+  phone?: string | null;
+  cpf_cnpj?: string | null;
+  pix_key?: string | null;
+  pix_key_type?: User['pix_key_type'];
+}
+
+/** Configuração pública da operação (GET /config). */
+export interface SiteConfig {
+  tiers: { name: SizeClass; max_value_cents: number | null; fee_bps: number }[];
+  demo: boolean;
+  payments: 'simulated' | 'asaas';
+  test_payments: boolean;
+  upload_mode: 'multipart' | 'blob';
+  whatsapp: string | null;
+  company: { name: string | null; cnpj: string | null; contact_email: string | null; dpo_email: string | null };
+}
+
+export type LeadKind = 'ALERTA' | 'LOCADOR' | 'CONTATO';
+export type LeadStatus = 'NOVO' | 'EM_CONTATO' | 'CONVERTIDO' | 'DESCARTADO';
+
+export interface LeadInput {
+  kind: LeadKind;
+  name: string;
+  email: string;
+  phone?: string | null;
+  city?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  machine?: string | null;
+  message?: string;
+  source: string;
+  consent: boolean;
+  website?: string;
+}
+
+export interface Lead {
+  id: number;
+  kind: LeadKind;
+  name: string;
+  email: string;
+  phone: string | null;
+  city: string | null;
+  machine: string | null;
+  message: string;
+  source: string;
+  status: LeadStatus;
+  created_at: string;
+  notified_at: string | null;
+}
+
+export interface ChargeRequest {
+  id: number;
+  kind: 'DIARIAS_EXTRAS' | 'DANO';
+  amount_cents: number;
+  status: 'PENDENTE' | 'PAGA' | 'CANCELADA' | 'ESTORNADA';
+  payment_url: string | null;
+}
+
+export interface Payout {
+  id: number;
+  kind: 'SAQUE' | 'MULTA';
+  amount_cents: number;
+  status: 'AGUARDANDO_CHAVE' | 'PENDENTE' | 'CONCLUIDO' | 'FALHOU';
+  pix_key: string | null;
+  fail_reason: string | null;
+  booking_id: number | null;
+  created_at: string;
+  done_at: string | null;
 }
 
 export interface Media {
@@ -144,6 +220,10 @@ export interface Booking {
   owner_net_cents: number;
   damage_items: DamageItem[];
   created_at: string;
+  /** página de pagamento do gateway, enquanto a pré-reserva espera o pagamento */
+  payment_url: string | null;
+  /** cobranças depois da reserva (diárias extras, dano), pagas por link */
+  charge_requests: ChargeRequest[];
 }
 
 export interface Balance {

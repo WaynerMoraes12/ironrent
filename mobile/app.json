@@ -20,7 +20,7 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "output": "single",
+      "output": "static",
       "favicon": "./assets/images/favicon.png",
       "name": "IronRent — locação de máquinas pesadas",
       "themeColor": "#9E3B2C"

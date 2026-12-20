@@ -13,14 +13,16 @@ from ..ratelimit import by_user
 from ..schemas import BalanceOut, BookingIn, BookingOut, PayIn
 from ..services import availability, ledger
 from ..services import booking as svc
-from ..terms import TERM_TEXT, TERM_VERSION
+from ..config import settings
+from ..terms import TERM_TEXT, TERM_VERSION, TEST_NOTE
 
 router = APIRouter(tags=["locações"])
 
 
 @router.get("/terms")
 def terms():
-    return {"version": TERM_VERSION, "text": TERM_TEXT}
+    test = settings.payments != "asaas" or settings.asaas_env != "production"
+    return {"version": TERM_VERSION, "text": TERM_TEXT + (TEST_NOTE if test else "")}
 
 
 @router.post("/bookings", response_model=BookingOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(by_user("booking"))])

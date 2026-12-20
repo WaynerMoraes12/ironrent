@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
-import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,18 +8,22 @@ import { api } from '@/api/client';
 import type { City, SearchResult } from '@/api/types';
 import { EquipmentDetail } from '@/components/EquipmentDetail';
 import { EquipmentRow } from '@/components/EquipmentRow';
+import { LeadForm } from '@/components/site/LeadForm';
+import { Seo } from '@/components/site/SitePage';
 import { Button, Empty, ErrorText, Field, Loading, T } from '@/components/ui';
-import { normalize } from '@/lib/text';
+import { findCity, normalize } from '@/lib/text';
 import { colors, fonts, radius, space, WIDE } from '@/theme';
 
 type Place = { label: string; lat: number; lon: number } | null;
 
 export default function SearchScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ q?: string; cidade?: string }>();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
 
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(params.q ?? '');
+  const [searched, setSearched] = useState(params.q ?? '');
   const [place, setPlace] = useState<Place>(null);
   const [cities, setCities] = useState<City[]>([]);
   const [cityQuery, setCityQuery] = useState('');
@@ -33,12 +37,13 @@ export default function SearchScreen() {
     api.cities().then(setCities).catch(() => setCities([]));
   }, []);
 
-  async function search(nextPlace: Place = place) {
+  async function search(nextPlace: Place = place, text = q) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.search({ q, lat: nextPlace?.lat, lon: nextPlace?.lon, radius_km: nextPlace ? 300 : undefined });
+      const res = await api.search({ q: text, lat: nextPlace?.lat, lon: nextPlace?.lon, radius_km: nextPlace ? 300 : undefined });
       setResults(res);
+      setSearched(text);
       setSelected(wide && res.length ? res[0].id : null);
     } catch (e) {
       setError((e as Error).message);
@@ -47,17 +52,30 @@ export default function SearchScreen() {
     }
   }
 
-  // Primeira carga: lista tudo (sem localização ainda)
+  // Primeira carga: o que veio da página inicial (máquina e cidade) ou tudo, sem localização.
+  const started = useRef(false);
   useEffect(() => {
-    let alive = true;
+    if (started.current) return;
+    if (params.cidade && !cities.length) return; // espera a lista de cidades para achar a coordenada
+    started.current = true;
+    const c = params.cidade ? findCity(cities, params.cidade) : undefined;
+    const p = c ? { label: `${c.name}/${c.uf}`, lat: c.lat, lon: c.lon } : null;
+    const text = params.q ?? '';
     api
-      .search({})
-      .then((res) => alive && setResults(res))
-      .catch((e) => alive && setError((e as Error).message));
-    return () => {
-      alive = false;
-    };
-  }, []);
+      .search({ q: text, lat: p?.lat, lon: p?.lon, radius_km: p ? 300 : undefined })
+      .then((res) => {
+        setPlace(p);
+        setResults(res);
+        setSearched(text);
+        setSelected(wide && res.length ? res[0].id : null);
+        if (params.cidade && !c) {
+          setCityQuery(params.cidade);
+          setError(`Ainda não temos ${params.cidade} na lista. Digite no campo de cidade a mais próxima da obra.`);
+        }
+      })
+      .catch((e) => setError((e as Error).message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cities]);
 
   async function useMyLocation() {
     setLocating(true);
@@ -142,12 +160,33 @@ export default function SearchScreen() {
       <FlatList
         data={results}
         keyExtractor={(r) => String(r.id)}
-        ListHeaderComponent={wide ? header : <View style={styles.narrowPad}>{header}</View>}
+        ListHeaderComponent={header}
         ListEmptyComponent={
-          <Empty
-            title="Nenhuma máquina encontrada"
-            text={place ? 'Tente outro nome ou outra cidade. Buscamos num raio de 300 km.' : 'Tente outro nome de máquina.'}
-          />
+          <View style={styles.narrowPad}>
+            <Empty
+              title="Nenhuma máquina encontrada"
+              text={place ? 'Tente outro nome ou outra cidade. Buscamos num raio de 300 km.' : 'Tente outro nome de máquina.'}
+            />
+            <View style={styles.alert}>
+              <T v="heading">Avisamos quando aparecer</T>
+              {place && searched.trim() ? (
+                <>
+                  <T v="small">
+                    Deixe seu contato e mandamos um e-mail quando alguém anunciar {searched.trim()} perto de {place.label}.
+                  </T>
+                  <LeadForm
+                    key={`${searched}-${place.label}`}
+                    kind="ALERTA"
+                    source="busca"
+                    submitLabel="Quero ser avisado"
+                    alert={{ machine: searched.trim(), city: place.label, lat: place.lat, lon: place.lon }}
+                  />
+                </>
+              ) : (
+                <T v="small">Escreva a máquina e escolha a cidade da obra para receber um aviso quando ela for anunciada.</T>
+              )}
+            </View>
+          </View>
         }
         renderItem={({ item }) => <EquipmentRow item={item} selected={wide && item.id === selected} onPress={() => open(item)} />}
         keyboardShouldPersistTaps="handled"
@@ -156,6 +195,11 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+      <Seo
+        title="Buscar máquinas pesadas para alugar"
+        description="Encontre retroescavadeira, escavadeira, rolo compactador e outras máquinas perto da obra, com agenda e preço por dia."
+        path="/buscar"
+      />
       {wide ? (
         <View style={styles.split}>
           <View style={styles.listCol}>{list}</View>
@@ -176,7 +220,8 @@ const styles = StyleSheet.create({
   listCol: { width: 460, borderRightWidth: 1, borderRightColor: colors.linha },
   detailCol: { flex: 1, backgroundColor: colors.superficie },
   header: { gap: space(4), padding: space(5) },
-  narrowPad: {},
+  narrowPad: { paddingHorizontal: space(5) },
+  alert: { gap: space(3), padding: space(5), borderRadius: radius.lg, backgroundColor: colors.superficie, borderWidth: 1, borderColor: colors.linha, marginBottom: space(8) },
   brand: { fontFamily: fonts.black, fontSize: 40, lineHeight: 42, letterSpacing: -1.2, color: colors.terracota },
   label: { fontFamily: fonts.semibold, fontSize: 14, color: colors.carvao },
   placeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3), alignItems: 'flex-end' },

@@ -18,6 +18,6 @@ TERM_TEXT = """TERMO DE RESPONSABILIDADE DO LOCATÁRIO (versão 2026-12-v1)
 5. Devolução após a data final gera cobrança das diárias extras pelo mesmo valor da diária.
 6. O cancelamento pelo locatário é permitido até o dia anterior ao início, com reembolso
    integral. Não comparecimento implica perda da primeira diária.
-
-AMBIENTE DE DEMONSTRAÇÃO: nenhum valor é cobrado de verdade.
 """
+
+TEST_NOTE = "\nPAGAMENTO EM MODO DE TESTE: nenhum valor é cobrado de verdade.\n"

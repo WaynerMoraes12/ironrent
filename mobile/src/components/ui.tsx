@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/AuthContext';
+import { useSiteConfig } from '@/components/site/SiteConfig';
 import { colors, focusRing, fonts, radius, space, type } from '@/theme';
 
 /* ---------- Texto ---------- */
@@ -112,11 +113,12 @@ export function Field({
   error,
   hint,
   style,
+  labelStyle,
   ...input
-}: TextInputProps & { label: string; error?: string | null; hint?: string; style?: StyleProp<ViewStyle> }) {
+}: TextInputProps & { label: string; error?: string | null; hint?: string; style?: StyleProp<ViewStyle>; labelStyle?: StyleProp<TextStyle> }) {
   return (
     <View style={[styles.field, style]}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, labelStyle]}>{label}</Text>
       <TextInput
         placeholderTextColor="#9C8A82"
         style={[styles.input, !!error && styles.inputError, input.multiline && styles.multiline]}
@@ -196,8 +198,16 @@ export function Notice({ tone = 'neutral', title, children }: { tone?: Tone; tit
 }
 
 export function DemoBanner() {
+  const { payments, test_payments } = useSiteConfig();
+  if (!test_payments) return null;
+  if (payments === 'asaas')
+    return (
+      <Notice tone="warn" title="Pagamento em modo de teste: nada é cobrado">
+        A página de pagamento é a de testes do Asaas. Use os cartões e o Pix de teste indicados por ele.
+      </Notice>
+    );
   return (
-    <Notice tone="warn" title="Ambiente de demonstração — nenhum valor é cobrado">
+    <Notice tone="warn" title="Ambiente de demonstração: nenhum valor é cobrado">
       Pix e cartão aqui são simulados. Use o cartão 4000 0000 0000 0002 para ver uma recusa.
     </Notice>
   );

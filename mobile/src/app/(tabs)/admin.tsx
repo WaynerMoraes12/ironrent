@@ -6,11 +6,12 @@ import type { AdminPhoto, Booking, Equipment } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { ChargeContestCard } from '@/components/admin/ChargeContestCard';
 import { DisputeCard } from '@/components/admin/DisputeCard';
+import { LeadsPanel } from '@/components/admin/LeadsPanel';
 import { PhotoReviewCard } from '@/components/admin/PhotoReviewCard';
 import { ReviewCard } from '@/components/admin/ReviewCard';
 import { Choice, Empty, ErrorText, Loading, Notice, RequireAuth, Screen, T } from '@/components/ui';
 
-type View = 'fila' | 'fotos' | 'disputas';
+type View = 'fila' | 'fotos' | 'disputas' | 'contatos';
 
 export default function AdminTab() {
   return (
@@ -67,12 +68,15 @@ function Inner() {
           { value: 'fila', label: `Anúncios em análise (${queue.length})` },
           { value: 'fotos', label: `Fotos novas (${photos.length})` },
           { value: 'disputas', label: `Disputas (${disputes.length})` },
+          { value: 'contatos', label: 'Contatos do site' },
         ]}
       />
       {message ? <Notice tone="ok">{message}</Notice> : null}
       <ErrorText error={error} />
 
-      {view === 'fila' ? (
+      {view === 'contatos' ? (
+        <LeadsPanel />
+      ) : view === 'fila' ? (
         queue.length ? (
           queue.map((eq) => <ReviewCard key={eq.id} eq={eq} onDone={done} />)
         ) : (

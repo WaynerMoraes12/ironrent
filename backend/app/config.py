@@ -45,6 +45,13 @@ class Settings:
     api_prefix: str = os.environ.get("IRONRENT_API_PREFIX", "").rstrip("/")
     # Segredo das tarefas periódicas (a Vercel manda "Authorization: Bearer $CRON_SECRET").
     cron_secret: str = os.environ.get("CRON_SECRET", "")
+    # Site: faixa de demonstração, WhatsApp e dados da empresa (sem eles, o rodapé mostra só a marca).
+    demo: bool = os.environ.get("IRONRENT_DEMO", "") == "1"
+    whatsapp: str = os.environ.get("IRONRENT_WHATSAPP", "")
+    company_name: str = os.environ.get("IRONRENT_COMPANY_NAME", "")
+    company_cnpj: str = os.environ.get("IRONRENT_COMPANY_CNPJ", "")
+    contact_email: str = os.environ.get("IRONRENT_CONTACT_EMAIL", "")
+    dpo_email: str = os.environ.get("IRONRENT_DPO_EMAIL", "")  # encarregado de dados (LGPD)
     blob_public_token: str = os.environ.get("IRONRENT_BLOB_PUBLIC_TOKEN", "")
     blob_private_token: str = os.environ.get("IRONRENT_BLOB_PRIVATE_TOKEN", "")
     cors_origins: list[str] = field(default_factory=lambda: os.environ.get("IRONRENT_CORS", "*").split(","))
@@ -114,6 +121,9 @@ class Settings:
             "FOTO": (10 * 1024 * 1024, {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}),
         }
     )
+
+    def __post_init__(self) -> None:
+        self.whatsapp = "".join(c for c in self.whatsapp if c.isdigit())
 
     @property
     def small_max(self) -> int:

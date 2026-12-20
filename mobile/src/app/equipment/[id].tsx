@@ -8,7 +8,7 @@ export default function EquipmentScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: 'Máquina' }} />
-      <EquipmentDetail id={Number(id)} />
+      <EquipmentDetail id={Number(id)} withSeo />
     </Screen>
   );
 }
