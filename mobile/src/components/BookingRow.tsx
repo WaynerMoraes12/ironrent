@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import type { Booking, BookingStatus } from '@/api/types';
 import { Badge } from '@/components/ui';
 import { bookingStatusLabel, dateRange, money } from '@/lib/format';
+import { unreadLabel } from '@/lib/messages';
 import { colors, focusRing, fonts, radius, space, type } from '@/theme';
 
 export const statusTone = (s: BookingStatus) =>
@@ -19,7 +20,18 @@ export const statusTone = (s: BookingStatus) =>
     }) as const
   )[s];
 
-export function BookingRow({ b, perspective, onPress }: { b: Booking; perspective: 'cliente' | 'locador'; onPress: () => void }) {
+export function BookingRow({
+  b,
+  perspective,
+  onPress,
+  unread = 0,
+}: {
+  b: Booking;
+  perspective: 'cliente' | 'locador';
+  onPress: () => void;
+  unread?: number;
+}) {
+  const news = unreadLabel(unread);
   const value = perspective === 'locador' ? b.payout_cents : b.subtotal_cents;
   const narrow = useWindowDimensions().width < 520;
   const price = (
@@ -48,7 +60,10 @@ export function BookingRow({ b, perspective, onPress }: { b: Booking; perspectiv
         <Text style={type.small} numberOfLines={1}>
           {perspective === 'locador' ? `Cliente: ${b.customer_name}` : `Locador: ${b.owner_name}`}
         </Text>
-        <Badge label={bookingStatusLabel[b.status]} tone={statusTone(b.status)} />
+        <View style={styles.badges}>
+          <Badge label={bookingStatusLabel[b.status]} tone={statusTone(b.status)} />
+          {news ? <Badge label={news} tone="bad" /> : null}
+        </View>
         {narrow ? price : null}
       </View>
       {narrow ? null : price}
@@ -57,6 +72,7 @@ export function BookingRow({ b, perspective, onPress }: { b: Booking; perspectiv
 }
 
 const styles = StyleSheet.create({
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
   row: {
     flexDirection: 'row',
     gap: space(3.5),

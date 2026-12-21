@@ -67,6 +67,7 @@ from sqlalchemy import func, select  # noqa: E402
 from sqlalchemy.orm import object_session  # noqa: E402
 
 from .models import Booking, ChargeRequest, LedgerEntry, Payout, Review  # noqa: E402
+from .services.messages import contacts_open  # noqa: E402
 from .services.reviews import public_name, review_until  # noqa: E402
 from .schemas import BookingOut, ChargeRequestOut, DamageItemOut, ReviewOut  # noqa: E402
 
@@ -139,6 +140,8 @@ def booking_out(b: Booking) -> BookingOut:
             )
             for d in b.damage_items
         ],
+        owner_phone=eq.owner.phone if contacts_open(b) else None,
+        customer_phone=b.customer.phone if contacts_open(b) else None,
         review=_my_review(b),
         review_until=review_until(b),
         created_at=b.created_at,

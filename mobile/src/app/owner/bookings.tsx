@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { api } from '@/api/client';
 import type { Booking, BookingStatus } from '@/api/types';
 import { BookingRow } from '@/components/BookingRow';
+import { useUnread } from '@/components/messages/useUnread';
 import { BackLink } from '@/components/BackLink';
 import { Card, Empty, ErrorText, Loading, PageTitle, RequireAuth, Screen, T } from '@/components/ui';
 import { space } from '@/theme';
@@ -33,9 +34,10 @@ function Inner() {
     }, []),
   );
 
+  const unread = useUnread();
   const open = items?.filter((b) => OPEN.includes(b.status)) ?? [];
   const closed = items?.filter((b) => !OPEN.includes(b.status)) ?? [];
-  const row = (b: Booking) => <BookingRow key={b.id} b={b} perspective="locador" onPress={() => router.push(`/booking/${b.id}`)} />;
+  const row = (b: Booking) => <BookingRow key={b.id} b={b} perspective="locador" unread={unread[b.id]} onPress={() => router.push(`/booking/${b.id}`)} />;
 
   return (
     <Screen>

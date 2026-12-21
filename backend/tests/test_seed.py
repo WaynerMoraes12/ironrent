@@ -42,6 +42,16 @@ def test_demo_reviews_come_from_finished_rentals(db):
         assert (eq.rating_count, eq.rating_sum) == (len(mine), sum(mine))
 
 
+def test_demo_rental_has_a_conversation(db):
+    seed(db, NOW)
+    msgs = list(db.scalars(select(models.BookingMessage).order_by(models.BookingMessage.id)))
+    assert len(msgs) >= 3
+    b = db.get(models.Booking, msgs[0].booking_id)
+    assert b.status == "PAGA"
+    assert {m.sender_id for m in msgs} == {b.customer_id, b.equipment.owner_id}
+    assert all(m.created_at < NOW for m in msgs)
+
+
 def test_seed_is_idempotent(db):
     seed(db, NOW)
     seed(db, NOW)

@@ -240,6 +240,9 @@ class BookingOut(BaseModel):
     payment_url: str | None = None  # página de pagamento do gateway, enquanto a pré-reserva espera
     charge_requests: list["ChargeRequestOut"] = []  # cobranças depois da reserva (diárias extras, dano)
     damage_items: list[DamageItemOut]
+    # telefones das duas partes, só depois do pagamento (para combinar entrega e retirada)
+    owner_phone: str | None = None
+    customer_phone: str | None = None
     review: "ReviewOut | None" = None  # a avaliação do cliente, se já fez
     review_until: datetime | None = None  # até quando o cliente pode avaliar (60 dias depois da devolução)
     created_at: datetime
@@ -417,6 +420,37 @@ class OwnerProfile(BaseModel):
     completed_rentals: int
     equipments: list[EquipmentOut]
     reviews: list[ReviewOut]
+
+
+
+class MessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def _not_blank(self):
+        if not self.body.strip():
+            raise ValueError("Escreva a mensagem.")
+        return self
+
+
+class MessageOut(BaseModel):
+    id: int
+    mine: bool
+    sender_name: str
+    body: str
+    masked: bool
+    read_at: datetime | None
+    created_at: datetime
+
+
+class UnreadBooking(BaseModel):
+    booking_id: int
+    count: int
+
+
+class UnreadOut(BaseModel):
+    total: int
+    bookings: list[UnreadBooking]
 
 
 BookingOut.model_rebuild()

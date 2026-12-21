@@ -36,6 +36,7 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 - Pagamento pelo Asaas (Pix ou cartão) ou simulado no ambiente local. Cobranças extras (diárias a mais, dano) por link. Cancelamento. Laudo de dano: aceitar ou contestar.
 - Contestação de cobranças que o locador lança sozinho (não comparecimento, diárias extras): 72 h para contestar, e o locador só recebe depois do prazo ou da decisão.
 - Devolução antecipada devolve as diárias não usadas; se o locador cancelar uma locação paga, o cliente recebe tudo de volta mais uma multa.
+- Conversa com o locador dentro de cada locação, com aviso por e-mail e contador de mensagens novas. Antes do pagamento, telefone, e-mail e link de WhatsApp ficam escondidos; depois, o telefone de cada lado aparece na locação.
 - Avaliação de 1 a 5 estrelas, com comentário, até 60 dias depois da devolução (uma por locação). A nota aparece na busca, no anúncio e na página pública do locador.
 
 **Locador**

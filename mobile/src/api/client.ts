@@ -17,6 +17,7 @@ import type {
   LeadStatus,
   Media,
   MediaKind,
+  Message,
   OwnerProfile,
   Payout,
   Photo,
@@ -26,6 +27,7 @@ import type {
   SearchResult,
   SiteConfig,
   Term,
+  Unread,
   User,
 } from './types';
 
@@ -199,6 +201,9 @@ export const api = {
   contestDamage: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/damage/contest`, { reason }),
   reportReturn: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/report-return`, { reason }),
   contestCharge: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/contest-charge`, { reason }),
+  messages: (id: number) => request<Message[]>('GET', `/bookings/${id}/messages`),
+  sendMessage: (id: number, body: string) => request<Message>('POST', `/bookings/${id}/messages`, { body }),
+  unread: () => request<Unread>('GET', '/messages/unread'),
   review: (id: number, rating: number, comment: string) => request<Review>('POST', `/bookings/${id}/review`, { rating, comment }),
   replyReview: (reviewId: number, text: string) => request<Review>('POST', `/reviews/${reviewId}/reply`, { text }),
   equipmentReviews: (id: number) => request<Review[]>('GET', `/equipments/${id}/reviews`),

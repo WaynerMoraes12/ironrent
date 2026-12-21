@@ -281,3 +281,18 @@ class Review(Base):
 
     equipment: Mapped[Equipment] = relationship()
     author: Mapped[User] = relationship(foreign_keys=[author_id])
+
+
+class BookingMessage(Base):
+    """Mensagem entre cliente e locador dentro de uma locação."""
+
+    __tablename__ = "booking_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), index=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    body: Mapped[str] = mapped_column(Text)
+    masked: Mapped[bool] = mapped_column(Boolean, default=False)  # telefone/e-mail escondidos (antes do pagamento)
+    read_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    sender: Mapped[User] = relationship()

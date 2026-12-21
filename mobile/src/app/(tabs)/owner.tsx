@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { api } from '@/api/client';
 import type { Balance, Booking, Equipment } from '@/api/types';
 import { BookingRow } from '@/components/BookingRow';
+import { useUnread } from '@/components/messages/useUnread';
 import {
   AccountBar,
   Badge,
@@ -37,6 +38,7 @@ function Inner() {
   const [received, setReceived] = useState<Booking[]>([]);
   const [balance, setBalance] = useState<Balance | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const unread = useUnread();
 
   useFocusEffect(
     useCallback(() => {
@@ -81,7 +83,7 @@ function Inner() {
         {needsYou.length ? (
           <View style={styles.list}>
             {needsYou.map((b) => (
-              <BookingRow key={b.id} b={b} perspective="locador" onPress={() => router.push(`/booking/${b.id}`)} />
+              <BookingRow key={b.id} b={b} perspective="locador" unread={unread[b.id]} onPress={() => router.push(`/booking/${b.id}`)} />
             ))}
           </View>
         ) : (

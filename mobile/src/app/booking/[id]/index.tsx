@@ -1,11 +1,12 @@
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Image, Linking, StyleSheet, View } from 'react-native';
+import { Image, Linking, StyleSheet, Text, View } from 'react-native';
 
 import { api, mediaUrl } from '@/api/client';
 import type { Booking } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { statusTone } from '@/components/BookingRow';
+import { MessageThread } from '@/components/messages/MessageThread';
 import { ReviewBox } from '@/components/reviews/ReviewBox';
 import { Badge, Button, Card, Divider, ErrorText, Field, Loading, Notice, PageTitle, RequireAuth, Row, Screen, T } from '@/components/ui';
 import { bookingStatusLabel, damageStatusLabel, dateRange, money, pct, shortDate, today } from '@/lib/format';
@@ -91,6 +92,16 @@ function BookingInner() {
           title={b.equipment_name}
           subtitle={`${dateRange(b.start_date, b.end_date)} (${b.days} dia(s)), ${b.units} unidade(s), em ${b.equipment_city}.`}>
           <T v="small">{isOwner ? `Cliente: ${b.customer_name}` : `Locador: ${b.owner_name}`}</T>
+          {(isOwner ? b.customer_phone : b.owner_phone) ? (
+            <T v="small">
+              Telefone:{' '}
+              <T v="small" style={{ color: colors.terracota, textDecorationLine: 'underline' }}>
+                <Text accessibilityRole="link" onPress={() => Linking.openURL(`tel:${isOwner ? b.customer_phone : b.owner_phone}`)}>
+                  {isOwner ? b.customer_phone : b.owner_phone}
+                </Text>
+              </T>
+            </T>
+          ) : null}
         </PageTitle>
       </View>
 
@@ -303,6 +314,7 @@ function BookingInner() {
       {isOwner && b.status === 'EM_ANDAMENTO' ? (
         <Button label="Registrar devolução" onPress={() => router.push(`/owner/return/${b.id}`)} />
       ) : null}
+      <MessageThread booking={b} viewer={isCustomer ? 'customer' : isOwner ? 'owner' : 'admin'} />
       <ReviewBox
         booking={b}
         viewer={isCustomer ? 'customer' : isOwner ? 'owner' : 'other'}

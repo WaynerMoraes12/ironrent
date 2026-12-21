@@ -250,6 +250,9 @@ export interface Booking {
   payment_url: string | null;
   /** cobranças depois da reserva (diárias extras, dano), pagas por link */
   charge_requests: ChargeRequest[];
+  /** telefones das duas partes, só depois do pagamento */
+  owner_phone: string | null;
+  customer_phone: string | null;
   /** a avaliação do cliente, se já fez */
   review: Review | null;
   /** até quando o cliente pode avaliar; null = ainda não (ou nunca) */
@@ -268,6 +271,22 @@ export interface Review {
   owner_reply: string | null;
   owner_reply_at: string | null;
   created_at: string;
+}
+
+export interface Message {
+  id: number;
+  mine: boolean;
+  sender_name: string;
+  body: string;
+  /** telefone/e-mail escondidos porque a locação ainda não foi paga */
+  masked: boolean;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface Unread {
+  total: number;
+  bookings: { booking_id: number; count: number }[];
 }
 
 export interface OwnerProfile {

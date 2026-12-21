@@ -229,7 +229,16 @@ def seed(db: Session, now: datetime | None = None, password: str = DEMO_PASSWORD
     db.flush()
 
     # Locações em estados variados para a demonstração.
-    _booking(db, eqs[0], c1, today + timedelta(days=5), 3, "PAGA", now)
+    paid = _booking(db, eqs[0], c1, today + timedelta(days=5), 3, "PAGA", now)
+    for hours_ago, sender, body in (
+        (26, c1, "Bom dia! A obra fica na Av. Industrial, 1.450, em Guarulhos. Dá para entregar às 7h do primeiro dia?"),
+        (25, owners[1], "Bom dia! Às 7h dá, sim. Levamos na prancha; precisa ter espaço para ela manobrar na entrada."),
+        (3, c1, "Perfeito, o portão tem 6 m. Nosso encarregado, o Paulo, recebe a máquina."),
+    ):
+        db.add(models.BookingMessage(
+            booking_id=paid.id, sender_id=sender.id, body=body, created_at=now - timedelta(hours=hours_ago),
+            read_at=now - timedelta(hours=hours_ago - 1) if hours_ago > 3 else None,
+        ))
 
     running = _booking(db, eqs[2], c1, today - timedelta(days=2), 5, "EM_ANDAMENTO", now)
     running.started_at = now - timedelta(days=2)

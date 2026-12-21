@@ -95,6 +95,7 @@ class Settings:
             "upload": (30, 60),  # por usuário: vídeos, documentos e fotos
             "booking": (20, 60),  # por usuário
             "review": (20, 3600),  # por usuário: avaliações e respostas
+            "message": (40, 600),  # por usuário: mensagens das locações
             "forgot": (5, 3600),  # por IP: pedidos de nova senha
             "lead": (10, 3600),  # por IP: formulários de contato do site
             "pix_password": (5, 900),  # por usuário: senha pedida para trocar a chave PIX

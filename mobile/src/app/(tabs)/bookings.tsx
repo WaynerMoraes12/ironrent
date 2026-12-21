@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { api } from '@/api/client';
 import type { Booking } from '@/api/types';
 import { BookingRow } from '@/components/BookingRow';
+import { useUnread } from '@/components/messages/useUnread';
 import { AccountBar, Button, Empty, ErrorText, Loading, PageTitle, RequireAuth, Screen } from '@/components/ui';
 
 export default function MyBookings() {
@@ -18,6 +19,7 @@ function MyBookingsInner() {
   const router = useRouter();
   const [items, setItems] = useState<Booking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const unread = useUnread();
 
   useFocusEffect(
     useCallback(() => {
@@ -41,7 +43,7 @@ function MyBookingsInner() {
           action={<Button label="Buscar máquinas" onPress={() => router.navigate('/')} />}
         />
       ) : (
-        items.map((b) => <BookingRow key={b.id} b={b} perspective="cliente" onPress={() => router.push(`/booking/${b.id}`)} />)
+        items.map((b) => <BookingRow key={b.id} b={b} perspective="cliente" unread={unread[b.id]} onPress={() => router.push(`/booking/${b.id}`)} />)
       )}
       <AccountBar />
     </Screen>
