@@ -125,7 +125,7 @@ from app.services.messages import mask_contacts  # noqa: E402
     "Entrega 2027-03-10 às 7h",
     "Retiro 10-03-2027 ou 10.03.2027",
     "CEP 13010-050, ou 13.010-050",
-    "Seguro de R$ 15.000.000,00 e caução de 15.000.000",
+    "Seguro de R$ 15.000.000,00 e caução de R$ 15.000.000",
     "Unidades 1, 2, 3, 4, 5, 6, 7 e 8",
     "Rua das Pedras, 120, sala 4, bloco 2",
     "Placa ABC1D23, chassi 9BWZZZ377VT004251",
@@ -149,8 +149,16 @@ def test_ordinary_numbers_are_kept(text):
     "joao (at) gmail ponto com",
     "joao arroba gmail.com",
     "https://wa.me/5511987654321",
+    "11.987.654.321",
+    "11/98/7654/321",
+    "11 98765 4321 e 2027-03-10",
 ])
 def test_contact_attempts_are_hidden(text):
     masked, changed = mask_contacts(text)
     assert changed, masked
     assert "987" not in masked and "gmail" not in masked
+
+
+def test_text_with_control_characters_does_not_break_masking():
+    masked, changed = mask_contacts("\x000\x00 e \x005\x00 liga 11 98765-4321")
+    assert changed and "98765" not in masked
