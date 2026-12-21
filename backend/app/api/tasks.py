@@ -14,7 +14,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
-from .. import ratelimit
+from .. import idempotency, ratelimit
 from ..config import settings
 from ..deps import get_db, get_now
 from ..services import booking as svc
@@ -37,9 +37,11 @@ def tick(db: Session = Depends(get_db), now: datetime = Depends(get_now)) -> dic
     svc.settle_contest_windows(db, now)
     sent = payouts.dispatch_queued(db, now)
     swept = ratelimit.sweep(db, now)
+    keys = idempotency.sweep(db, now)
     try:
         uploads = media.sweep_incoming(now)
     except BlobError as exc:  # o resto da tarefa já foi feito; a limpeza tenta de novo em 15 min
         log.warning("limpeza de incoming/ falhou: %s", exc)
         uploads = 0
-    return {"expired_holds": expired, "sent_payouts": sent, "swept_attempts": swept, "swept_uploads": uploads}
+    return {"expired_holds": expired, "sent_payouts": sent, "swept_attempts": swept, "swept_uploads": uploads,
+            "swept_idempotency_keys": keys}

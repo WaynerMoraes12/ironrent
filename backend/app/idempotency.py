@@ -1,0 +1,101 @@
+"""Idempotency-Key: o mesmo pedido, repetido, não reserva, cobra nem saca duas vezes.
+
+Caso real: o cliente toca em "Pagar" no 3G da obra, a resposta não chega, ele toca de novo (ou o
+app repete sozinho). Com o cabeçalho ``Idempotency-Key``, a segunda chamada recebe a resposta da
+primeira, marcada com ``Idempotent-Replayed: true``.
+
+Regras (as mesmas do Stripe):
+- a chave vale por usuário, por 24 h;
+- a mesma chave com outro corpo ou outra rota é recusada (422);
+- enquanto o primeiro pedido roda, um igual recebe 409;
+- pedido que falhou (erro 4xx/5xx) não guarda resposta: a chave pode ser usada de novo.
+
+A chave é reservada (INSERT com UNIQUE) antes de executar, então dois pedidos iguais em paralelo
+não executam os dois, nem entre instâncias da API.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable
+from datetime import datetime, timedelta
+
+from fastapi import HTTPException, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .models import IdempotencyKey, User
+
+TTL = timedelta(hours=24)
+MAX_LEN = 80
+REPLAYED = "Idempotent-Replayed"
+
+
+def fingerprint(scope: str, payload: object) -> str:
+    if isinstance(payload, BaseModel):
+        payload = payload.model_dump(mode="json")
+    raw = json.dumps([scope, jsonable_encoder(payload)], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def run(
+    db: Session, user: User, key: str | None, scope: str, payload: object, now: datetime,
+    action: Callable[[], object], status_code: int = status.HTTP_200_OK,
+):
+    """Executa ``action`` uma vez por (usuário, chave). Sem chave, só executa."""
+    if key is None:
+        return action()
+    key = key.strip()
+    if not 1 <= len(key) <= MAX_LEN:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Idempotency-Key deve ter de 1 a {MAX_LEN} caracteres.")
+    digest = fingerprint(scope, payload)
+    user_id = user.id
+
+    # chave vencida e ainda não varrida pela tarefa periódica: vale como nova
+    db.execute(delete(IdempotencyKey).where(
+        IdempotencyKey.user_id == user_id, IdempotencyKey.key == key, IdempotencyKey.expires_at <= now))
+    claim = IdempotencyKey(user_id=user_id, key=key, scope=scope, request_hash=digest, created_at=now, expires_at=now + TTL)
+    db.add(claim)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return _replay(db, user_id, key, scope, digest)
+    claim_id = claim.id
+
+    try:
+        result = action()
+    except BaseException:
+        db.rollback()
+        db.execute(delete(IdempotencyKey).where(IdempotencyKey.id == claim_id))
+        db.commit()
+        raise
+    body = jsonable_encoder(result)
+    db.execute(
+        update(IdempotencyKey).where(IdempotencyKey.id == claim_id)
+        .values(response_status=status_code, response_body=json.dumps(body))
+    )
+    db.commit()
+    return JSONResponse(body, status_code=status_code)
+
+
+def _replay(db: Session, user_id: int, key: str, scope: str, digest: str) -> JSONResponse:
+    row = db.scalar(select(IdempotencyKey).where(IdempotencyKey.user_id == user_id, IdempotencyKey.key == key))
+    if row is None:  # apagada entre o INSERT e a leitura (o primeiro pedido falhou): tente de novo
+        raise HTTPException(status.HTTP_409_CONFLICT, "Pedido anterior com esta chave falhou. Tente de novo.")
+    if row.scope != scope or row.request_hash != digest:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Esta Idempotency-Key já foi usada em outro pedido.")
+    if row.response_status is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ainda estamos processando o pedido igual a este. Aguarde alguns segundos.")
+    return JSONResponse(json.loads(row.response_body or "null"), status_code=row.response_status, headers={REPLAYED: "true"})
+
+
+def sweep(db: Session, now: datetime) -> int:
+    n = db.execute(delete(IdempotencyKey).where(IdempotencyKey.expires_at <= now)).rowcount
+    db.commit()
+    return n

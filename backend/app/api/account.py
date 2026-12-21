@@ -6,11 +6,11 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from .. import mail
+from .. import idempotency, mail
 from ..br import normalize_phone, normalize_pix, only_digits, valid_cpf_cnpj
 from ..config import settings
 from ..deps import current_user, get_db, get_now
@@ -108,8 +108,15 @@ def list_payouts(user: User = Depends(current_user), db: Session = Depends(get_d
 
 
 @router.post("/me/withdrawals", response_model=PayoutOut, status_code=status.HTTP_201_CREATED)
-def withdraw(data: WithdrawalIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
-    return payouts.request_withdrawal(db, user, data.amount_cents, now)
+def withdraw(
+    data: WithdrawalIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    return idempotency.run(
+        db, user, idempotency_key, "POST /me/withdrawals", data, now,
+        lambda: PayoutOut.model_validate(payouts.request_withdrawal(db, user, data.amount_cents, now)),
+        status_code=status.HTTP_201_CREATED,
+    )
 
 
 def _token_hash(token: str) -> str:

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import idempotency
 from ..deps import current_user, get_db, get_now
 from ..models import Booking, Equipment, User
 from ..presenters import booking_out
@@ -26,8 +27,14 @@ def terms():
 
 
 @router.post("/bookings", response_model=BookingOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(by_user("booking"))])
-def create_booking(data: BookingIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
-    return booking_out(svc.create(db, data, user, now))
+def create_booking(
+    data: BookingIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    return idempotency.run(
+        db, user, idempotency_key, "POST /bookings", data, now,
+        lambda: booking_out(svc.create(db, data, user, now)), status_code=status.HTTP_201_CREATED,
+    )
 
 
 @router.get("/bookings/mine", response_model=list[BookingOut])
@@ -56,9 +63,15 @@ def get_booking(booking_id: int, user: User = Depends(current_user), db: Session
 
 
 @router.post("/bookings/{booking_id}/pay", response_model=BookingOut)
-def pay_booking(booking_id: int, data: PayIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
-    b = svc.get_visible(db, booking_id, user)
-    return booking_out(svc.pay(db, b, user, data.method, data.card_number, now))
+def pay_booking(
+    booking_id: int, data: PayIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    def action():
+        b = svc.get_visible(db, booking_id, user)
+        return booking_out(svc.pay(db, b, user, data.method, data.card_number, now))
+
+    return idempotency.run(db, user, idempotency_key, f"POST /bookings/{booking_id}/pay", data, now, action)
 
 
 @router.post("/bookings/{booking_id}/cancel", response_model=BookingOut)
