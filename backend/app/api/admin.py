@@ -188,3 +188,12 @@ def settle_payout(
     now: datetime = Depends(get_now),
 ):
     return payouts.settle(db, payout_id, data.done, data.reason, now)
+
+
+from ..services import reconciliation  # noqa: E402
+
+
+@router.get("/reconciliation")
+def reconciliation_report(_: User = Depends(require_admin), db: Session = Depends(get_db)) -> dict:
+    """Confere as regras do dinheiro no banco inteiro (partidas dobradas, saques, valores da locação)."""
+    return reconciliation.run(db)
