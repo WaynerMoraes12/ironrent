@@ -2,15 +2,15 @@
 import { Image } from 'expo-image';
 import { Link, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { api, mediaUrl } from '@/api/client';
 import type { City, SearchResult } from '@/api/types';
 import { Button, Plate } from '@/components/ui';
 import { featuredMachines } from '@/lib/featured';
 import { money } from '@/lib/format';
-import { findCity, normalize } from '@/lib/text';
-import { colors, focusRing, fonts, lift, radius, space } from '@/theme';
+import { TripSearch, type Trip } from '@/components/search/TripSearch';
+import { colors, focusRing, fonts, radius, space } from '@/theme';
 
 import { CATEGORIES, OWNER_STEPS, RENTER_STEPS, SAFETY } from './content';
 import { Contours } from './Contours';
@@ -55,10 +55,7 @@ export function Landing() {
 function Hero({ spotlight }: { spotlight?: SearchResult }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const [q, setQ] = useState('');
-  const [city, setCity] = useState('');
   const [cities, setCities] = useState<City[]>([]);
-  const [picked, setPicked] = useState<City | null>(null);
   // Atalhos pelos tipos que têm anúncio no ar; a lista fixa só aparece se a API não responder.
   const [kinds, setKinds] = useState<string[]>([...CATEGORIES]);
 
@@ -73,21 +70,20 @@ function Hero({ spotlight }: { spotlight?: SearchResult }) {
       .catch(() => undefined);
   }, []);
 
-  const matches = city.trim() && !picked ? cities.filter((c) => normalize(c.name).startsWith(normalize(city))).slice(0, 5) : [];
-
-  function go(machine = q, kind?: string) {
-    const c = picked ?? findCity(cities, city);
+  function go(trip: Trip, c: City | undefined, kind?: string) {
     router.push({
       pathname: '/buscar',
       params: {
-        q: machine.trim() || undefined,
+        q: trip.q.trim() || undefined,
         tipo: kind,
-        cidade: c ? `${c.name}/${c.uf}` : city.trim() || undefined,
+        cidade: c ? `${c.name}/${c.uf}` : trip.city.trim() || undefined,
+        de: trip.start ?? undefined,
+        ate: trip.end ?? undefined,
       },
     });
   }
 
-  const big = width >= 1000 ? 104 : width >= 640 ? 76 : 54;
+  const big = width >= 1000 ? 92 : width >= 640 ? 72 : 52;
 
   return (
     <View style={styles.hero}>
@@ -100,73 +96,22 @@ function Hero({ spotlight }: { spotlight?: SearchResult }) {
           <P light style={{ fontSize: 18, lineHeight: 28, maxWidth: 560 }}>
             Busque pela cidade, veja a agenda de cada máquina e pague no site. O locador só recebe depois que a máquina volta.
           </P>
-          <View style={styles.search} accessibilityRole="search">
-            <View style={styles.searchField}>
-              <Text style={styles.searchLabel}>Qual máquina?</Text>
-              <TextInput
-                value={q}
-                onChangeText={setQ}
-                placeholder="Retroescavadeira, rolo, plataforma…"
-                placeholderTextColor="#998A82"
-                onSubmitEditing={() => go()}
-                returnKeyType="search"
-                accessibilityLabel="Qual máquina?"
-                style={styles.searchInput}
-              />
-            </View>
-            <View style={[styles.searchField, styles.searchCity]}>
-              <Text style={styles.searchLabel}>Onde é a obra?</Text>
-              <TextInput
-                value={city}
-                onChangeText={(t) => {
-                  setCity(t);
-                  setPicked(null);
-                }}
-                placeholder="Cidade"
-                placeholderTextColor="#998A82"
-                onSubmitEditing={() => go()}
-                accessibilityLabel="Onde é a obra?"
-                style={styles.searchInput}
-              />
-              {matches.length ? (
-                <View style={styles.suggest} accessibilityRole="list">
-                  {matches.map((c) => (
-                    <Pressable
-                      key={`${c.name}-${c.uf}`}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setPicked(c);
-                        setCity(`${c.name}/${c.uf}`);
-                      }}
-                      style={({ focused, hovered }: Hover) => [
-                        styles.suggestItem,
-                        (focused || hovered) && {
-                          backgroundColor: colors.terracotaClara,
-                        },
-                      ]}>
-                      <Text style={styles.suggestText}>
-                        {c.name}/{c.uf}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
-            </View>
-            <Button label="Buscar máquina" onPress={() => go()} style={styles.searchButton} />
-          </View>
-          <View style={styles.cats}>
-            {kinds.map((c) => (
-              <Pressable
-                key={c}
-                accessibilityRole="link"
-                onPress={() => go('', c)}
-                style={({ focused, hovered }: Hover) => [styles.cat, hovered && styles.catHover, focused && focusRing]}>
-                <Text style={styles.catText}>{c}</Text>
-              </Pressable>
-            ))}
-          </View>
         </View>
         {spotlight ? <Spotlight item={spotlight} /> : null}
+      </View>
+      <View style={styles.heroSearch}>
+        <TripSearch initial={{ q: '', city: '', start: null, end: null }} cities={cities} onSearch={go} />
+        <View style={styles.cats}>
+          {kinds.map((c) => (
+            <Pressable
+              key={c}
+              accessibilityRole="link"
+              onPress={() => go({ q: '', city: '', start: null, end: null }, undefined, c)}
+              style={({ focused, hovered }: Hover) => [styles.cat, hovered && styles.catHover, focused && focusRing]}>
+              <Text style={styles.catText}>{c}</Text>
+            </Pressable>
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -355,8 +300,8 @@ const styles = StyleSheet.create({
     maxWidth: 1180,
     alignSelf: 'center',
     paddingHorizontal: space(5),
-    paddingTop: space(16),
-    paddingBottom: space(16),
+    paddingTop: space(14),
+    paddingBottom: space(8),
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
@@ -371,60 +316,19 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   h1: { fontFamily: fonts.displayBlack, color: colors.branco, maxWidth: 760 },
-  search: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'flex-end',
+  heroSearch: {
+    width: '100%',
+    maxWidth: 1180,
+    alignSelf: 'center',
+    paddingHorizontal: space(5),
+    paddingBottom: space(14),
     gap: space(4),
-    backgroundColor: colors.superficie,
-    borderRadius: radius.lg,
-    padding: space(5),
-    maxWidth: 820,
-    zIndex: 2,
-    ...lift,
+    zIndex: 3,
   },
-  searchField: {
-    flexBasis: 240,
-    flexGrow: 2,
-    flexShrink: 1,
-    minWidth: 0,
-    gap: space(1),
-  },
-  searchCity: { flexGrow: 1, flexBasis: 180 },
-  searchLabel: {
-    fontFamily: fonts.bold,
-    fontSize: 13,
-    color: colors.terracota,
-  },
-  searchInput: {
-    minHeight: 46,
-    fontFamily: fonts.medium,
-    fontSize: 18,
-    color: colors.carvao,
-    borderBottomWidth: 2,
-    borderBottomColor: colors.linha,
-  },
-  searchButton: { flexBasis: 170, flexGrow: 1, minHeight: 54 },
-  suggest: {
-    position: 'absolute',
-    top: '100%',
-    left: 0,
-    right: 0,
-    marginTop: space(1),
-    backgroundColor: colors.superficie,
-    borderWidth: 1,
-    borderColor: colors.linha,
-    borderRadius: radius.md,
-    zIndex: 10,
-    ...lift,
-  },
-  suggestItem: { paddingHorizontal: space(3), paddingVertical: space(2.5) },
-  suggestText: { fontFamily: fonts.medium, fontSize: 15, color: colors.carvao },
   cats: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space(2),
-    maxWidth: 820,
   },
   cat: {
     borderWidth: 1.5,

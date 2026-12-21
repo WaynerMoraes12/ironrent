@@ -76,8 +76,8 @@ function messageFrom(body: unknown, status: number): string {
   return 'Não foi possível concluir a operação.';
 }
 
-async function request<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
-  const headers: Record<string, string> = {};
+async function request<T>(method: string, path: string, body?: unknown, form?: FormData, extra?: Record<string, string>): Promise<T> {
+  const headers: Record<string, string> = { ...extra };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res: Response;
@@ -95,6 +95,8 @@ async function request<T>(method: string, path: string, body?: unknown, form?: F
   if (!res.ok) throw new ApiError(res.status, messageFrom(data, res.status));
   return data as T;
 }
+
+const idem = (key?: string) => (key ? { 'Idempotency-Key': key } : undefined);
 
 // Envio de arquivo: direto ao Blob no site quando a API pede (upload_mode), senão junto do formulário.
 let uploadModeP: Promise<'multipart' | 'blob'> | null = null;
@@ -150,7 +152,9 @@ export const api = {
   forgotPassword: (email: string) => request<void>('POST', '/auth/forgot', { email }),
   resetPassword: (resetToken: string, password: string) => request<void>('POST', '/auth/reset', { token: resetToken, password }),
   withdrawals: () => request<Payout[]>('GET', '/me/withdrawals'),
-  withdraw: (amount_cents: number) => request<Payout>('POST', '/me/withdrawals', { amount_cents }),
+  /** key: Idempotency-Key. Repetir o pedido com a mesma chave (rede caiu) não saca duas vezes. */
+  withdraw: (amount_cents: number, key?: string) =>
+    request<Payout>('POST', '/me/withdrawals', { amount_cents }, undefined, idem(key)),
 
   // site
   config: () => request<SiteConfig>('GET', '/config'),
@@ -201,10 +205,10 @@ export const api = {
     request<Booking>('POST', `/bookings/${id}/damage-photos`, undefined, await fileForm(file, 'FOTO', { unit_index: String(unitIndex) })),
 
   // cliente
-  book: (equipment_id: number, start_date: string, end_date: string, units: number, term_version: string) =>
-    request<Booking>('POST', '/bookings', { equipment_id, start_date, end_date, units, accept_terms: true, term_version }),
-  pay: (id: number, method: 'PIX' | 'CARTAO', card_number?: string) =>
-    request<Booking>('POST', `/bookings/${id}/pay`, { method, card_number }),
+  book: (equipment_id: number, start_date: string, end_date: string, units: number, term_version: string, key?: string) =>
+    request<Booking>('POST', '/bookings', { equipment_id, start_date, end_date, units, accept_terms: true, term_version }, undefined, idem(key)),
+  pay: (id: number, method: 'PIX' | 'CARTAO', card_number?: string, key?: string) =>
+    request<Booking>('POST', `/bookings/${id}/pay`, { method, card_number }, undefined, idem(key)),
   myBookings: () => request<Booking[]>('GET', '/bookings/mine'),
   booking: (id: number) => request<Booking>('GET', `/bookings/${id}`),
   cancel: (id: number) => request<Booking>('POST', `/bookings/${id}/cancel`),

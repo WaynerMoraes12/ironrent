@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/api/client';
@@ -23,6 +23,7 @@ import {
 } from '@/components/ui';
 import { formatCpfCnpj, normalizePhone, normalizePix, PIX_KINDS, validCpfCnpj, type PixKind } from '@/lib/br';
 import { money, parseMoney, toBR } from '@/lib/format';
+import { idempotencyKey } from '@/lib/period';
 import { colors, fonts, radius, space } from '@/theme';
 
 const PAYOUT_LABEL: Record<Payout['status'], [string, 'ok' | 'warn' | 'bad' | 'neutral']> = {
@@ -171,13 +172,17 @@ function Money() {
   }, []);
   useEffect(load, [load]);
 
+  // Uma chave por pedido de saque: se a rede cair e o locador tocar de novo, o PIX não sai duas vezes.
+  const keys = useRef<Record<number, string>>({});
+
   async function withdraw() {
     setError(null);
     const cents = parseMoney(amount);
     if (!cents) return setError('Digite o valor do saque.');
     setBusy(true);
     try {
-      await api.withdraw(cents);
+      await api.withdraw(cents, (keys.current[cents] ??= idempotencyKey()));
+      delete keys.current[cents];
       setAmount('');
       load();
     } catch (e) {

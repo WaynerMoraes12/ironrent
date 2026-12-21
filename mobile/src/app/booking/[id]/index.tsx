@@ -7,6 +7,7 @@ import type { Booking } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { statusTone } from '@/components/BookingRow';
 import { MessageThread } from '@/components/messages/MessageThread';
+import { Timeline } from '@/components/booking/Timeline';
 import { ReviewBox } from '@/components/reviews/ReviewBox';
 import { Badge, Button, Card, Divider, ErrorText, Field, Loading, Notice, PageTitle, RequireAuth, Row, Screen, T } from '@/components/ui';
 import { bookingStatusLabel, damageStatusLabel, dateRange, money, pct, shortDate, today } from '@/lib/format';
@@ -104,6 +105,13 @@ function BookingInner() {
           ) : null}
         </PageTitle>
       </View>
+
+      <Timeline status={b.status} />
+      {b.status === 'PAGA' && !isOwner ? (
+        <Notice tone="ok" title="Reserva confirmada">
+          O pagamento entrou e a máquina é sua nas datas escolhidas. Combine a retirada com o locador pela conversa abaixo.
+        </Notice>
+      ) : null}
 
       <Card style={{ gap: space(3) }}>
         <Row label={`${money(b.daily_rate_cents)} × ${b.days} dia(s) × ${b.units}`} value={money(b.subtotal_cents)} />

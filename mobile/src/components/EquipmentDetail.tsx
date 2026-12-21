@@ -1,26 +1,31 @@
 import { Link, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { api } from '@/api/client';
 import type { CalendarDay, Equipment, Review } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { AvailabilityStrip, StripLegend, type Range } from '@/components/AvailabilityStrip';
-import { Badge, Button, Card, Choice, ErrorText, Loading, Notice, Plate, PlateValue, Row, T } from '@/components/ui';
+import { BookingPanel } from '@/components/booking/BookingPanel';
+import { Badge, Card, Choice, ErrorText, Loading, Notice, T } from '@/components/ui';
 import { PhotoGallery } from '@/components/photos/PhotoGallery';
 import { ReviewList } from '@/components/reviews/ReviewList';
 import { Stars } from '@/components/reviews/Stars';
 import { Seo } from '@/components/site/Seo';
 import { VideoProof } from '@/components/VideoProof';
-import { addDays, dateRange, money, parseISODate, sizeLabel, today } from '@/lib/format';
+import { addDays, money, sizeLabel, today } from '@/lib/format';
+import { rangeProblem } from '@/lib/period';
 import { ratingText } from '@/lib/reviews';
 import { colors, fonts, space } from '@/theme';
 
 const HORIZON_DAYS = 90;
 
 /** withSeo: título e descrição da página da máquina (só na página própria dela, não no painel da busca). */
-export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean }) {
+export function EquipmentDetail({ id, withSeo, initial }: { id: number; withSeo?: boolean; initial?: Range }) {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const wide = width >= 1060;
+  const [note, setNote] = useState<string | null>(null);
   const { user } = useAuth();
   const [eq, setEq] = useState<Equipment | null>(null);
   const [days, setDays] = useState<CalendarDay[]>([]);
@@ -28,6 +33,9 @@ export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<Range>({ start: null, end: null });
   const [units, setUnits] = useState(1);
+
+  const wantStart = initial?.start ?? null;
+  const wantEnd = initial?.end ?? null;
 
   // O componente é remontado (key) quando muda de máquina, então o estado começa limpo.
   useEffect(() => {
@@ -39,19 +47,23 @@ export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean
         setEq(e);
         setDays(cal);
         setReviews(revs);
+        // Datas vindas da busca: entram já escolhidas se couberem na agenda.
+        if (wantStart && wantEnd) {
+          const why = rangeProblem(cal, wantStart, wantEnd, 1);
+          if (why) setNote(`As datas da busca não servem aqui: ${why}`);
+          else setRange({ start: wantStart, end: wantEnd });
+        }
       })
       .catch((err) => alive && setError((err as Error).message));
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, wantStart, wantEnd]);
 
   if (error) return <ErrorText error={error} />;
   if (!eq) return <Loading />;
 
   const video = eq.media.find((m) => m.kind === 'VIDEO');
-  const nDays =
-    range.start && range.end ? Math.round((parseISODate(range.end).getTime() - parseISODate(range.start).getTime()) / 86_400_000) + 1 : 0;
   const isOwner = user?.id === eq.owner_id;
 
   function reserve() {
@@ -59,27 +71,38 @@ export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean
       router.push('/login');
       return;
     }
+    if (!range.start || !range.end || rangeProblem(days, range.start, range.end, units)) return;
     router.push({
       pathname: '/booking/new',
       params: { equipment: String(eq!.id), start: range.start!, end: range.end!, units: String(units) },
     });
   }
 
-  return (
-    <View style={styles.wrap}>
-      {withSeo ? (
-        <Seo
-          title={`${eq.name} para alugar em ${eq.city}`}
-          description={`${eq.category} em ${eq.city}: ${money(eq.daily_rate_cents)} por dia. Veja a agenda e pré-reserve no IronRent.`}
-          path={`/equipment/${eq.id}`}
-        />
-      ) : null}
+  const panel = (
+    <BookingPanel
+      eq={eq}
+      days={days}
+      range={range}
+      onRange={(r) => {
+        setRange(r);
+        setNote(null);
+      }}
+      units={units}
+      onUnits={setUnits}
+      onContinue={reserve}
+      signedIn={!!user}
+      isOwner={isOwner}
+    />
+  );
+
+  const main = (
+    <View style={styles.main}>
       <PhotoGallery photos={eq.photos} name={eq.name} />
       <View style={{ gap: space(2) }}>
         <Text style={styles.kicker}>
           {eq.category} em {eq.city}
         </Text>
-        <Text accessibilityRole="header" aria-level={1} style={styles.name}>
+        <Text accessibilityRole="header" aria-level={1} style={[styles.name, !wide && styles.nameNarrow]}>
           {eq.name}
         </Text>
         <View style={styles.byline}>
@@ -96,31 +119,33 @@ export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean
             </View>
           ) : null}
         </View>
-        <View style={styles.badges}>
-          <Badge label={sizeLabel[eq.size_class]} tone="brand" />
-          <Badge label="Posse verificada por vídeo" tone="ok" />
-        </View>
       </View>
 
-      <Plate style={styles.plate}>
-        <PlateValue value={money(eq.daily_rate_cents)} label="por dia, por unidade" />
-        <View style={styles.plateSide}>
-          <PlateValue small value={String(eq.units)} label={eq.units > 1 ? 'unidades' : 'unidade'} />
-          <PlateValue small value={eq.city.split('/')[0]} label="retirada" />
-        </View>
-      </Plate>
+      <View style={styles.facts}>
+        <Fact label="Porte" value={sizeLabel[eq.size_class].replace(' porte', '')} />
+        <Fact label="Unidades" value={String(eq.units)} />
+        <Fact label="Retirada em" value={eq.city} />
+        <Fact label="Valor declarado" value={money(eq.declared_value_cents)} />
+      </View>
+      <View style={styles.badges}>
+        <Badge label="Posse verificada por vídeo" tone="ok" />
+        <Badge label="Pagamento só pelo site" tone="brand" />
+      </View>
 
       {eq.description ? (
-        <T v="body" style={{ fontSize: 16, lineHeight: 25 }}>
-          {eq.description}
-        </T>
+        <View style={{ gap: space(2) }}>
+          <T v="heading">Sobre a máquina</T>
+          <T v="body" style={{ fontSize: 16, lineHeight: 25 }}>
+            {eq.description}
+          </T>
+        </View>
       ) : null}
 
       {video ? <VideoProof url={video.url} /> : null}
 
-      <Card title="Escolha as datas">
-        <T v="small">Toque no dia da retirada e depois no dia da devolução.</T>
-        {eq.units > 1 ? (
+      <Card title="Agenda dos próximos 90 dias">
+        <T v="small">Toque no dia da retirada e depois no dia da devolução. Cada marca é uma unidade: cheia está livre.</T>
+        {eq.units > 1 && wide ? null : eq.units > 1 ? (
           <Choice
             label="Unidades"
             value={String(units)}
@@ -135,63 +160,82 @@ export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean
         <StripLegend />
       </Card>
 
-      {nDays > 0 ? (
-        <View style={styles.summary}>
-          <T v="heading">{dateRange(range.start!, range.end!)}</T>
-          <Row
-            label={`${money(eq.daily_rate_cents)} × ${nDays} dia(s) × ${units} unidade(s)`}
-            value={money(eq.daily_rate_cents * nDays * units)}
-            strong
-          />
-          <T v="small">O valor fica retido pela plataforma e só é repassado ao locador quando a locação termina.</T>
-        </View>
-      ) : null}
+      {!wide ? panel : null}
 
       {reviews.length ? (
         <Card title={`Avaliações de quem alugou (${eq.rating_count})`}>
           <ReviewList reviews={reviews} />
         </Card>
       ) : null}
+    </View>
+  );
 
-      {isOwner ? (
-        <Notice>Este anúncio é seu. Gerencie datas e locações na aba Sou locador.</Notice>
-      ) : (
-        <Button
-          label={user ? 'Pré-reservar' : 'Entrar para pré-reservar'}
-          onPress={reserve}
-          disabled={!!user && nDays === 0}
-          accessibilityHint="Segura a máquina por 30 minutos até o pagamento"
+  return (
+    <View style={styles.wrap}>
+      {withSeo ? (
+        <Seo
+          title={`${eq.name} para alugar em ${eq.city}`}
+          description={`${eq.category} em ${eq.city}: ${money(eq.daily_rate_cents)} por dia. Veja a agenda e pré-reserve no IronRent.`}
+          path={`/equipment/${eq.id}`}
         />
+      ) : null}
+      {note ? <Notice tone="warn">{note}</Notice> : null}
+      {wide ? (
+        <View style={styles.columns}>
+          {main}
+          <View style={styles.side}>{panel}</View>
+        </View>
+      ) : (
+        main
       )}
     </View>
   );
 }
 
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.fact}>
+      <Text style={styles.factLabel}>{label}</Text>
+      <Text style={styles.factValue} numberOfLines={1}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  wrap: { gap: space(6) },
+  wrap: { gap: space(5) },
+  columns: { flexDirection: 'row', alignItems: 'flex-start', gap: space(8) },
+  main: { flex: 1, minWidth: 0, gap: space(6) },
+  side: {
+    width: 360,
+    ...(Platform.OS === 'web' ? ({ position: 'sticky', top: space(4) } as object) : {}),
+  },
   kicker: { fontFamily: fonts.bold, fontSize: 14, color: colors.terracota },
-  name: { fontFamily: fonts.displayBlack, fontSize: 46, lineHeight: 46, color: colors.barro },
+  name: { fontFamily: fonts.displayBlack, fontSize: 50, lineHeight: 50, color: colors.barro },
+  nameNarrow: { fontSize: 38, lineHeight: 40 },
   byline: { gap: space(1.5) },
   ownerLink: { fontFamily: fonts.bold, color: colors.terracota, textDecorationLine: 'underline' },
   rating: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(1) },
-  plate: {
+  facts: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    rowGap: space(4),
-    columnGap: space(8),
-  },
-  plateSide: { flexDirection: 'row', gap: space(8) },
-  summary: {
-    gap: space(2.5),
-    padding: space(5),
-    backgroundColor: colors.superficie,
-    borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.linha,
-    borderLeftWidth: 5,
-    borderLeftColor: colors.terracota,
+    borderRadius: 10,
+    backgroundColor: colors.superficie,
+    overflow: 'hidden',
   },
+  fact: {
+    flexGrow: 1,
+    flexBasis: 150,
+    gap: 2,
+    paddingVertical: space(3),
+    paddingHorizontal: space(4),
+    borderRightWidth: 1,
+    borderRightColor: colors.linha,
+  },
+  factLabel: { fontFamily: fonts.semibold, fontSize: 12, color: colors.apagado },
+  factValue: { fontFamily: fonts.bold, fontSize: 16, color: colors.carvao },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
 });

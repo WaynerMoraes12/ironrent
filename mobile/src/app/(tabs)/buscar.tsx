@@ -1,52 +1,65 @@
 import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/api/client';
 import type { City, SearchResult } from '@/api/types';
-import { EquipmentDetail } from '@/components/EquipmentDetail';
-import { EquipmentRow } from '@/components/EquipmentRow';
+import { ResultCard } from '@/components/search/ResultCard';
+import { TripSearch, type Trip } from '@/components/search/TripSearch';
 import { LeadForm } from '@/components/site/LeadForm';
 import { Seo } from '@/components/site/SitePage';
-import { Button, Card, Empty, ErrorText, Field, Loading, PageTitle, T } from '@/components/ui';
+import { Button, Empty, ErrorText, Loading, T } from '@/components/ui';
+import { dateRange, today } from '@/lib/format';
+import { periodCheck, periodText } from '@/lib/period';
 import { orderNote, PRICE_CAPS, type SearchSort } from '@/lib/searchFilters';
-import { findCity, normalize } from '@/lib/text';
-import { colors, focusRing, fonts, radius, space, WIDE } from '@/theme';
+import { findCity } from '@/lib/text';
+import { colors, focusRing, fonts, radius, space } from '@/theme';
 
 type Place = { label: string; lat: number; lon: number } | null;
 type Filters = { category: string | null; maxRate: number | null; sort: SearchSort };
+type Period = { start: string | null; end: string | null };
 const NO_FILTERS: Filters = { category: null, maxRate: null, sort: null };
+const SIDEBAR = 1000; // a partir daqui, filtros numa coluna ao lado dos resultados
 
-const query = (text: string, p: Place, f: Filters) => ({
+const query = (text: string, p: Place, f: Filters, period: Period) => ({
   q: text,
   lat: p?.lat,
   lon: p?.lon,
   radius_km: p ? 300 : undefined,
+  start: period.start ?? undefined,
+  end: period.end ?? undefined,
   category: f.category ?? undefined,
   max_rate_cents: f.maxRate ?? undefined,
   sort: f.sort ?? undefined,
 });
 
+const placeOf = (c: City | undefined): Place => (c ? { label: `${c.name}/${c.uf}`, lat: c.lat, lon: c.lon } : null);
+
 export default function SearchScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ q?: string; cidade?: string; tipo?: string }>();
+  const params = useLocalSearchParams<{ q?: string; cidade?: string; tipo?: string; de?: string; ate?: string }>();
   const { width } = useWindowDimensions();
-  const wide = width >= WIDE;
+  const side = width >= SIDEBAR;
 
-  const [q, setQ] = useState(params.q ?? '');
+  // Datas da URL só valem se formam um período aceito pela busca.
+  const urlPeriod: Period =
+    params.de && params.ate && !periodCheck(params.de, params.ate, today())
+      ? { start: params.de, end: params.ate }
+      : { start: null, end: null };
+
   const [searched, setSearched] = useState(params.q ?? '');
   const [place, setPlace] = useState<Place>(null);
+  const [period, setPeriod] = useState<Period>(urlPeriod);
   const [cities, setCities] = useState<City[]>([]);
-  const [cityQuery, setCityQuery] = useState('');
   const [results, setResults] = useState<SearchResult[] | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>({ ...NO_FILTERS, category: params.tipo ?? null });
   const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
+  const [barKey, setBarKey] = useState(0);
 
   useEffect(() => {
     api
@@ -62,16 +75,17 @@ export default function SearchScreen() {
   // Só a busca mais recente mostra resultado: uma resposta lenta de um filtro anterior é descartada.
   const lastSearch = useRef(0);
 
-  async function search(nextPlace: Place = place, text = q, f: Filters = filters) {
+  async function search(nextPlace: Place = place, text = searched, f: Filters = filters, p: Period = period) {
     const mine = ++lastSearch.current;
     setLoading(true);
     setError(null);
     try {
-      const res = await api.search(query(text, nextPlace, f));
+      const res = await api.search(query(text, nextPlace, f, p));
       if (mine !== lastSearch.current) return;
       setResults(res);
       setSearched(text);
-      setSelected(wide && res.length ? res[0].id : null);
+      setPlace(nextPlace);
+      setPeriod(p);
     } catch (e) {
       if (mine === lastSearch.current) setError((e as Error).message);
     } finally {
@@ -79,28 +93,24 @@ export default function SearchScreen() {
     }
   }
 
-  // Primeira carga: o que veio da página inicial (máquina e cidade) ou tudo, sem localização.
+  // Primeira carga: o que veio da página inicial (máquina, cidade, tipo e datas) ou tudo.
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     if (params.cidade && !cities.length) return; // espera a lista de cidades para achar a coordenada
     started.current = true;
     const c = params.cidade ? findCity(cities, params.cidade) : undefined;
-    const p = c ? { label: `${c.name}/${c.uf}`, lat: c.lat, lon: c.lon } : null;
-    const text = params.q ?? '';
+    const p = placeOf(c);
+    const mine = ++lastSearch.current;
     api
-      .search(query(text, p, { ...NO_FILTERS, category: params.tipo ?? null }))
+      .search(query(params.q ?? '', p, filters, urlPeriod))
       .then((res) => {
-        setPlace(p);
+        if (mine !== lastSearch.current) return;
         setResults(res);
-        setSearched(text);
-        setSelected(wide && res.length ? res[0].id : null);
-        if (params.cidade && !c) {
-          setCityQuery(params.cidade);
-          setError(`Ainda não temos ${params.cidade} na lista. Digite no campo de cidade a mais próxima da obra.`);
-        }
+        setPlace(p);
+        if (params.cidade && !c) setError(`Ainda não temos ${params.cidade} na lista. Digite a cidade mais próxima da obra.`);
       })
-      .catch((e) => setError((e as Error).message));
+      .catch((e) => mine === lastSearch.current && setError((e as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cities]);
 
@@ -110,30 +120,24 @@ export default function SearchScreen() {
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (perm.status !== 'granted') {
-        setError('Sem permissão de localização. Escolha uma cidade abaixo para ver as máquinas mais próximas.');
+        setError('Sem permissão de localização. Digite a cidade da obra.');
         return;
       }
       const pos = await Location.getCurrentPositionAsync({});
-      const p = { label: 'Sua localização', lat: pos.coords.latitude, lon: pos.coords.longitude };
-      setPlace(p);
-      await search(p);
+      await search({ label: 'Sua localização', lat: pos.coords.latitude, lon: pos.coords.longitude });
     } catch {
-      setError('Não foi possível obter sua localização. Escolha uma cidade abaixo.');
+      setError('Não foi possível obter sua localização. Digite a cidade da obra.');
     } finally {
       setLocating(false);
     }
   }
 
-  function pickCity(c: City) {
-    const p = { label: `${c.name}/${c.uf}`, lat: c.lat, lon: c.lon };
-    setPlace(p);
-    setCityQuery('');
-    search(p);
+  async function onTrip(trip: Trip, city: City | undefined) {
+    const typed = trip.city.trim();
+    const p = city ? placeOf(city) : typed ? place : null;
+    await search(p, trip.q.trim(), filters, { start: trip.start, end: trip.end });
+    if (typed && !city) setError(`Não achamos “${typed}”. Escolha uma cidade da lista que aparece ao digitar.`);
   }
-
-  const cityMatches = cityQuery.trim() ? cities.filter((c) => normalize(c.name).includes(normalize(cityQuery))).slice(0, 6) : [];
-
-  const filtered = filters.category !== null || filters.maxRate !== null;
 
   function setFilter(change: Partial<Filters>) {
     const next = { ...filters, ...change };
@@ -141,130 +145,104 @@ export default function SearchScreen() {
     search(place, searched, next);
   }
 
-  function open(item: SearchResult) {
-    if (wide) setSelected(item.id);
-    else router.push(`/equipment/${item.id}`);
+  function choose(item: SearchResult) {
+    router.push({
+      pathname: '/equipment/[id]',
+      params: { id: String(item.id), ...(period.start && period.end ? { de: period.start, ate: period.end } : {}) },
+    });
   }
 
-  const header = (
-    <View style={styles.header}>
-      <PageTitle title="Buscar máquina" subtitle="Máquinas pesadas para alugar, da mais próxima para a mais distante." />
-      <Card style={{ gap: space(4) }}>
-        <Field
-          label="Qual máquina você precisa?"
-          placeholder="retroescavadeira, rolo compactador, trator…"
-          value={q}
-          onChangeText={setQ}
-          onSubmitEditing={() => search()}
-          returnKeyType="search"
+  function clearAll() {
+    setFilters(NO_FILTERS);
+    setBarKey((k) => k + 1);
+    search(null, '', NO_FILTERS, { start: null, end: null });
+  }
+
+  const filtered = filters.category !== null || filters.maxRate !== null;
+  const filterGroups = (
+    <>
+      {categories.length ? (
+        <FilterGroup
+          label="Tipo de máquina"
+          value={filters.category}
+          onChange={(v) => setFilter({ category: v })}
+          options={categories.map((c) => ({ value: c.name, label: c.name, count: c.count }))}
+          allLabel="Todos os tipos"
+          vertical={side}
         />
-        <View style={{ gap: space(2) }}>
-          <Text style={styles.label}>Perto de onde?</Text>
-          <View style={styles.placeRow}>
-            <Button label="Usar minha localização" variant="secondary" onPress={useMyLocation} loading={locating} style={{ flexGrow: 1 }} />
-            <View style={{ flexGrow: 2, minWidth: 180 }}>
-              <Field label="Ou digite a cidade" value={cityQuery} onChangeText={setCityQuery} placeholder="Campinas" />
-            </View>
-          </View>
-          {cityMatches.length ? (
-            <View style={styles.chips}>
-              {cityMatches.map((c) => (
-                <Pressable key={`${c.name}-${c.uf}`} onPress={() => pickCity(c)} style={styles.chip} accessibilityRole="button">
-                  <Text style={styles.chipText}>
-                    {c.name}/{c.uf}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-          <T v="small">{orderNote(filters.sort, place?.label ?? null)}</T>
-        </View>
-        <Button label="Buscar" onPress={() => search()} loading={loading} />
-      </Card>
-      <View style={styles.filters}>
-        {categories.length ? (
-          <FilterRow
-            label="Tipo"
-            value={filters.category}
-            onChange={(v) => setFilter({ category: v })}
-            options={categories.map((c) => ({ value: c.name, label: `${c.name} (${c.count})` }))}
-            allLabel="Todos"
-          />
-        ) : null}
-        <FilterRow
-          label="Diária"
-          value={filters.maxRate === null ? null : String(filters.maxRate)}
-          onChange={(v) => setFilter({ maxRate: v === null ? null : Number(v) })}
-          options={PRICE_CAPS.map((c) => ({ value: String(c.cents), label: c.label }))}
-          allLabel="Qualquer valor"
-        />
-        <FilterRow
-          label="Ordem"
-          value={filters.sort}
-          onChange={(v) => setFilter({ sort: v as SearchSort })}
-          options={[
-            { value: 'preco', label: 'Menor diária' },
-            { value: 'avaliacao', label: 'Mais bem avaliadas' },
-          ]}
-          allLabel={place ? 'Mais perto' : 'Nome'}
-        />
-      </View>
-      <ErrorText error={error} />
-      {results?.length ? (
-        <Text style={styles.count}>
-          {results.length} {results.length === 1 ? 'máquina' : 'máquinas'}
-          {searched.trim() ? ` para “${searched.trim()}”` : ''}
-        </Text>
       ) : null}
+      <FilterGroup
+        label="Diária máxima"
+        value={filters.maxRate === null ? null : String(filters.maxRate)}
+        onChange={(v) => setFilter({ maxRate: v === null ? null : Number(v) })}
+        options={PRICE_CAPS.map((c) => ({ value: String(c.cents), label: c.label }))}
+        allLabel="Qualquer valor"
+        vertical={side}
+      />
+      <FilterGroup
+        label="Ordenar por"
+        value={filters.sort}
+        onChange={(v) => setFilter({ sort: v as SearchSort })}
+        options={[
+          { value: 'preco', label: 'Menor diária' },
+          { value: 'avaliacao', label: 'Mais bem avaliadas' },
+        ]}
+        allLabel={place ? 'Mais perto da obra' : 'Nome'}
+        vertical={side}
+      />
+    </>
+  );
+
+  const summary = (
+    <View style={styles.summary}>
+      <Text style={styles.count} accessibilityRole="header" aria-level={1}>
+        {results === null
+          ? 'Buscando máquinas…'
+          : `${results.length} ${results.length === 1 ? 'máquina' : 'máquinas'}${searched.trim() ? ` para “${searched.trim()}”` : ''}`}
+      </Text>
+      <T v="small">
+        {period.start && period.end ? `Livres de ${dateRange(period.start, period.end)} (${periodText(period.start, period.end)}). ` : ''}
+        {orderNote(filters.sort, place?.label ?? null)}
+      </T>
     </View>
   );
 
-  const list =
-    results === null ? (
-      <Loading />
-    ) : (
-      <FlatList
-        data={results}
-        keyExtractor={(r) => String(r.id)}
-        ListHeaderComponent={header}
-        ListEmptyComponent={
-          <View style={styles.narrowPad}>
-            <Empty
-              title="Nenhuma máquina encontrada"
-              text={
-                filtered
-                  ? 'Nenhuma máquina passa em todos os filtros escolhidos.'
-                  : place
-                    ? 'Tente outro nome ou outra cidade. Buscamos num raio de 300 km.'
-                    : 'Tente outro nome de máquina.'
-              }
-              action={filtered ? <Button label="Limpar filtros" variant="secondary" onPress={() => setFilter(NO_FILTERS)} /> : undefined}
-            />
-            <View style={styles.alert}>
-              <T v="heading">Avisamos quando aparecer</T>
-              {place && searched.trim() ? (
-                <>
-                  <T v="small">
-                    Deixe seu contato e mandamos um e-mail quando alguém anunciar {searched.trim()} perto de {place.label}.
-                  </T>
-                  <LeadForm
-                    key={`${searched}-${place.label}`}
-                    kind="ALERTA"
-                    source="busca"
-                    submitLabel="Quero ser avisado"
-                    alert={{ machine: searched.trim(), city: place.label, lat: place.lat, lon: place.lon }}
-                  />
-                </>
-              ) : (
-                <T v="small">Escreva a máquina e escolha a cidade da obra para receber um aviso quando ela for anunciada.</T>
-              )}
-            </View>
-          </View>
+  const emptyState = (
+    <View style={{ gap: space(4) }}>
+      <Empty
+        title="Nenhuma máquina encontrada"
+        text={
+          filtered
+            ? 'Nenhuma máquina passa em todos os filtros escolhidos.'
+            : period.start
+              ? 'Nenhuma máquina livre em todo o período. Tente outras datas.'
+              : place
+                ? 'Tente outro nome ou outra cidade. Buscamos num raio de 300 km.'
+                : 'Tente outro nome de máquina.'
         }
-        renderItem={({ item }) => <EquipmentRow item={item} selected={wide && item.id === selected} onPress={() => open(item)} />}
-        keyboardShouldPersistTaps="handled"
+        action={<Button label="Limpar busca e filtros" variant="secondary" onPress={clearAll} />}
       />
-    );
+      <View style={styles.alert}>
+        <T v="heading">Avisamos quando aparecer</T>
+        {place && searched.trim() ? (
+          <>
+            <T v="small">
+              Deixe seu contato e mandamos um e-mail quando alguém anunciar {searched.trim()} perto de {place.label}.
+            </T>
+            <LeadForm
+              key={`${searched}-${place.label}`}
+              kind="ALERTA"
+              source="busca"
+              submitLabel="Quero ser avisado"
+              alert={{ machine: searched.trim(), city: place.label, lat: place.lat, lon: place.lon }}
+            />
+          </>
+        ) : (
+          <T v="small">Escreva a máquina e escolha a cidade da obra para receber um aviso quando ela for anunciada.</T>
+        )}
+      </View>
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
@@ -273,90 +251,168 @@ export default function SearchScreen() {
         description="Encontre retroescavadeira, escavadeira, rolo compactador e outras máquinas perto da obra, com agenda e preço por dia."
         path="/buscar"
       />
-      {wide ? (
-        <View style={styles.split}>
-          <View style={styles.listCol}>{list}</View>
-          <ScrollView style={styles.detailCol} contentContainerStyle={{ padding: space(8), maxWidth: 880, width: '100%', alignSelf: 'center' }}>
-            {selected ? (
-              <EquipmentDetail key={selected} id={selected} />
-            ) : (
-              <Empty title="Selecione uma máquina" text="Os detalhes e a agenda aparecem aqui." />
-            )}
-          </ScrollView>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
+        <View style={styles.band}>
+          <View style={styles.inner}>
+            <TripSearch
+              key={barKey}
+              initial={{ q: params.q ?? '', city: params.cidade ?? '', start: urlPeriod.start, end: urlPeriod.end }}
+              cities={cities}
+              onSearch={onTrip}
+              busy={loading}
+              onUseLocation={useMyLocation}
+              locating={locating}
+              submitLabel="Atualizar busca"
+            />
+          </View>
         </View>
-      ) : (
-        list
-      )}
+
+        <View style={[styles.inner, styles.content, side && styles.contentSide]}>
+          {side ? (
+            <View style={styles.sidebar} accessibilityLabel="Filtros">
+              <Text style={styles.sideTitle}>Filtros</Text>
+              {filterGroups}
+            </View>
+          ) : null}
+          <View style={styles.results}>
+            {summary}
+            {!side ? <View style={styles.inlineFilters}>{filterGroups}</View> : null}
+            <ErrorText error={error} />
+            {results === null ? (
+              <Loading />
+            ) : results.length ? (
+              <View style={styles.list}>
+                {results.map((item) => (
+                  <ResultCard key={item.id} item={item} start={period.start} end={period.end} onChoose={() => choose(item)} />
+                ))}
+              </View>
+            ) : (
+              emptyState
+            )}
+          </View>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-/** Uma linha de filtro: "todos" mais as opções, roláveis na horizontal. */
-function FilterRow({
+/** Um grupo de filtro: escolha única. Na coluna lateral vira lista; no celular, botões roláveis. */
+function FilterGroup({
   label,
   value,
   onChange,
   options,
   allLabel,
+  vertical,
 }: {
   label: string;
   value: string | null;
   onChange: (v: string | null) => void;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; count?: number }[];
   allLabel: string;
+  vertical: boolean;
 }) {
-  const all = [{ value: null as string | null, label: allLabel }, ...options];
+  const all = [{ value: null as string | null, label: allLabel, count: undefined as number | undefined }, ...options];
+  const items = all.map((o) => {
+    const active = o.value === value;
+    return (
+      <Pressable
+        key={o.value ?? 'todos'}
+        accessibilityRole="radio"
+        accessibilityState={{ checked: active }}
+        onPress={() => onChange(o.value)}
+        style={({ focused, hovered }: { pressed: boolean; focused?: boolean; hovered?: boolean }) => [
+          vertical ? styles.option : styles.chip,
+          vertical && hovered && styles.optionHover,
+          !vertical && active && styles.chipOn,
+          focused && focusRing,
+        ]}>
+        {vertical ? <View style={[styles.radio, active && styles.radioOn]}>{active ? <View style={styles.radioDot} /> : null}</View> : null}
+        <Text style={[vertical ? styles.optionText : styles.chipText, active && (vertical ? styles.optionTextOn : styles.chipTextOn)]}>
+          {o.label}
+        </Text>
+        {vertical && o.count !== undefined ? <Text style={styles.optionCount}>{o.count}</Text> : null}
+      </Pressable>
+    );
+  });
   return (
-    <View style={styles.filterRow}>
-      <Text style={styles.filterLabel}>{label}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChips}>
-        <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.filterChips}>
-          {all.map((o) => {
-            const active = o.value === value;
-            return (
-              <Pressable
-                key={o.value ?? 'todos'}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: active }}
-                onPress={() => onChange(o.value)}
-                style={({ focused }: { pressed: boolean; focused?: boolean }) => [
-                  styles.filterChip,
-                  active && styles.filterChipOn,
-                  focused && focusRing,
-                ]}>
-                <Text style={[styles.filterChipText, active && styles.filterChipTextOn]}>{o.label}</Text>
-              </Pressable>
-            );
-          })}
+    <View style={styles.group}>
+      <Text style={styles.groupLabel}>{label}</Text>
+      {vertical ? (
+        <View accessibilityRole="radiogroup" accessibilityLabel={label}>
+          {items}
         </View>
-      </ScrollView>
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.chips}>
+            {items}
+          </View>
+        </ScrollView>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  filters: { gap: space(2.5) },
-  filterRow: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
-  filterLabel: { width: 52, fontFamily: fonts.bold, fontSize: 13, color: colors.apagado },
-  filterChips: { flexDirection: 'row', gap: space(2), paddingVertical: 2 },
-  filterChip: {
+  screen: { flex: 1, backgroundColor: colors.areia },
+  scroll: { paddingBottom: space(12) },
+  band: { backgroundColor: colors.barro, paddingVertical: space(6), paddingHorizontal: space(5), zIndex: 2 },
+  inner: { width: '100%', maxWidth: 1200, alignSelf: 'center' },
+  content: { paddingHorizontal: space(5), paddingTop: space(6), gap: space(6) },
+  contentSide: { flexDirection: 'row', alignItems: 'flex-start' },
+  sidebar: {
+    width: 260,
+    gap: space(6),
+    padding: space(5),
+    backgroundColor: colors.superficie,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.linha,
+  },
+  sideTitle: { fontFamily: fonts.display, fontSize: 26, lineHeight: 28, color: colors.barro },
+  results: { flex: 1, gap: space(4), minWidth: 0 },
+  summary: { gap: space(1) },
+  count: { fontFamily: fonts.display, fontSize: 30, lineHeight: 32, color: colors.barro },
+  inlineFilters: { gap: space(3) },
+  list: { gap: space(4) },
+  group: { gap: space(2) },
+  groupLabel: { fontFamily: fonts.bold, fontSize: 13, color: colors.apagado },
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(2.5),
+    minHeight: 36,
+    paddingHorizontal: space(1),
+    borderRadius: radius.sm,
+  },
+  optionHover: { backgroundColor: colors.areia },
+  optionText: { flex: 1, fontFamily: fonts.medium, fontSize: 14, color: colors.carvao },
+  optionTextOn: { fontFamily: fonts.bold },
+  optionCount: { fontFamily: fonts.medium, fontSize: 13, color: colors.apagado, fontVariant: ['tabular-nums'] },
+  radio: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: colors.linhaForte,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOn: { borderColor: colors.terracota },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.terracota },
+  chips: { flexDirection: 'row', gap: space(2), paddingVertical: 2 },
+  chip: {
     paddingHorizontal: space(3),
-    minHeight: 34,
+    minHeight: 36,
     justifyContent: 'center',
     borderRadius: 999,
     borderWidth: 1.5,
     borderColor: colors.linhaForte,
     backgroundColor: colors.superficie,
   },
-  filterChipOn: { borderColor: colors.barro, backgroundColor: colors.barro },
-  filterChipText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.carvao },
-  filterChipTextOn: { color: colors.branco },
-  screen: { flex: 1, backgroundColor: colors.areia },
-  split: { flex: 1, flexDirection: 'row' },
-  listCol: { width: 480, borderRightWidth: 1, borderRightColor: colors.linha },
-  detailCol: { flex: 1, backgroundColor: colors.superficie },
-  header: { gap: space(4), paddingHorizontal: space(5), paddingTop: space(6), paddingBottom: space(2) },
-  narrowPad: { paddingHorizontal: space(5) },
+  chipOn: { borderColor: colors.barro, backgroundColor: colors.barro },
+  chipText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.carvao },
+  chipTextOn: { color: colors.branco },
   alert: {
     gap: space(3),
     padding: space(5),
@@ -364,20 +420,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.superficie,
     borderWidth: 1,
     borderColor: colors.linha,
-    marginBottom: space(8),
   },
-  count: { fontFamily: fonts.bold, fontSize: 14, color: colors.apagado, marginTop: space(2) },
-  label: { fontFamily: fonts.semibold, fontSize: 14, color: colors.carvao },
-  placeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3), alignItems: 'flex-end' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
-  chip: {
-    paddingHorizontal: space(3),
-    minHeight: 38,
-    justifyContent: 'center',
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderColor: colors.terracota,
-    backgroundColor: colors.terracotaClara,
-  },
-  chipText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.barro },
 });
