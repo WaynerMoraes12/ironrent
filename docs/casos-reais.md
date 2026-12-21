@@ -1,0 +1,121 @@
+# Casos reais que o backend resolve
+
+Num marketplace de locação, o problema difícil não é o cadastro: é o que acontece quando duas pessoas
+fazem a mesma coisa no mesmo segundo, quando o gateway de pagamento manda o mesmo aviso três vezes ou
+quando o locador some com o dinheiro. Cada caso abaixo diz o que acontece na vida real, o que o IronRent
+faz e qual teste prova isso. Todos os testes rodam no CI a cada commit; os de corrida rodam contra
+Postgres de verdade.
+
+## Concorrência
+
+**Dois clientes querem a última retroescavadeira no mesmo segundo.**
+- A reserva trava a linha da máquina no banco (`SELECT ... FOR UPDATE`) antes de conferir a vaga e gravar.
+- Com várias instâncias da API, só o banco serializa; a trava de processo não alcança outra máquina.
+- Prova: [`test_ten_customers_racing_for_the_last_unit`](../backend/tests/test_races.py) dispara 10 clientes em paralelo: 1 reserva, 9 recebem 409.
+- [`test_last_unit_holds_across_api_instances`](../backend/tests/test_races.py) tira a trava de processo e alarga a janela da corrida.
+- Sem o `FOR UPDATE`, esse teste mostra **8 reservas para 2 máquinas**. Com ele, 2 reservas e 6 recusas.
+
+**O cliente toca em "Pagar", a internet da obra cai e ele toca de novo.**
+- Reserva, pagamento e saque aceitam o cabeçalho `Idempotency-Key`, no mesmo padrão do Stripe.
+- A mesma chave devolve a resposta da primeira vez, marcada com `Idempotent-Replayed: true`.
+- A chave é reservada com `INSERT` + `UNIQUE` antes de executar, então vale também entre instâncias.
+- Prova: [`test_pay_twice_with_same_key_charges_once`](../backend/tests/test_idempotency.py) e [`test_double_tap_with_the_same_idempotency_key_books_once`](../backend/tests/test_races.py) (6 toques simultâneos, 1 reserva).
+- A mesma chave com outro corpo é recusada: [`test_same_key_with_other_body_is_refused`](../backend/tests/test_idempotency.py).
+
+**O locador pede o saque cinco vezes seguidas.**
+- Uma trava consultiva do Postgres (`pg_advisory_xact_lock`) por usuário serializa as operações de saldo.
+- Prova: [`test_parallel_withdrawals_never_overdraw`](../backend/tests/test_races.py) mostra 1 saque e 4 recusas, e o saldo termina em zero.
+
+## Pagamento (gateway Asaas)
+
+**O gateway avisa o mesmo pagamento duas vezes, ou fora de ordem.**
+- O webhook é entregue "pelo menos uma vez", então cada evento é processado uma única vez pelo seu id.
+- A mudança de status é atômica (`UPDATE ... WHERE status IN (...)`).
+- Prova: [`test_repeated_or_out_of_order_events_pay_once`](../backend/tests/test_async_payments.py) e [`test_confirmed_and_received_webhooks_together_charge_once`](../backend/tests/test_races.py), com `PAYMENT_CONFIRMED` e `PAYMENT_RECEIVED` chegando juntos.
+
+**O cliente paga depois que a pré-reserva venceu.**
+- Se a máquina ainda está livre, a locação vale. Se outro cliente pegou a vaga, o dinheiro volta sozinho.
+- Prova: [`test_late_payment_with_room_still_confirms`](../backend/tests/test_async_payments.py) e [`test_late_payment_without_room_is_refunded`](../backend/tests/test_async_payments.py).
+
+**Alguém manda um webhook falso.**
+- O token é comparado em tempo constante (`hmac.compare_digest`).
+- O Asaas pergunta antes de cada transferência sair, e só aprovamos as que nós mesmos pedimos, no valor e na chave PIX pedidos.
+- Prova: [`test_webhook_rejects_wrong_or_missing_token`](../backend/tests/test_async_payments.py) e [`test_transfer_validation_refuses_another_pix_key`](../backend/tests/test_withdrawals.py).
+
+**O PIX do saque fica sem resposta.**
+- O dinheiro continua fora do saldo até o Asaas confirmar ou recusar; uma recusa devolve o valor ao saldo.
+- Prova: [`test_unanswered_transfer_keeps_money_out_until_asaas_says`](../backend/tests/test_withdrawals.py) e [`test_failed_transfer_returns_money_to_balance`](../backend/tests/test_withdrawals.py).
+
+## Dinheiro
+
+**Cada centavo precisa fechar.**
+- O extrato usa partidas dobradas: cada operação lança valores que somam zero (cobrança do cliente = taxa + repasse).
+- Valores ficam em centavos inteiros e as taxas em pontos-base; o arredondamento é meio para cima.
+- Prova: [`test_pix_payment_marks_paid_and_ledger_balances`](../backend/tests/test_bookings.py) e [`test_fee_rounds_exact_half_cent_up`](../backend/tests/test_hardening.py).
+
+**Como saber se o dinheiro fechou em produção.**
+- Uma conciliação automática confere o banco inteiro por agregação SQL:
+  - a soma de cada locação é zero;
+  - pré-reserva não tem dinheiro lançado;
+  - locação paga tem a cobrança;
+  - taxa + repasse = total;
+  - ninguém sacou mais do que recebeu.
+- A tarefa periódica registra um erro no log se algo quebrar, e o admin vê o relatório em `GET /admin/reconciliation`.
+- Prova: [`test_reconciliation.py`](../backend/tests/test_reconciliation.py) corrompe o banco de cinco jeitos e confere que cada um é apontado. Ele também confere que a carga de demonstração inteira fecha.
+
+**O locador cancela uma locação já paga.**
+- O cliente recebe tudo de volta, mais uma multa de 10%. A multa sai do saldo do locador, que pode ficar negativo e virar dívida.
+- O cliente recebe na hora o que o saldo cobre e o resto conforme o locador ganha.
+- Prova: [`test_penalty_paid_to_customer_only_from_what_the_owner_has`](../backend/tests/test_contests.py) e [`test_pending_penalty_reaches_the_customer_as_the_owner_earns`](../backend/tests/test_contests.py).
+
+## Operação da locação
+
+**O cliente não aparece para retirar a máquina.**
+- O locador registra o não comparecimento, o cliente tem 72 h para contestar e o repasse espera o prazo.
+- Prova: [`test_no_show_payout_waits_for_the_contest_window`](../backend/tests/test_contests.py) e [`test_customer_contests_no_show_and_admin_reverts_it`](../backend/tests/test_contests.py).
+
+**A máquina volta atrasada ou com dano.**
+- As diárias extras e o dano (percentual × valor declarado) são cobrados por link, e o repasse fica retido até o pagamento.
+- O cliente pode contestar, e quem participa da locação não decide a disputa.
+- Prova: [`test_late_return_charges_extra_days`](../backend/tests/test_lifecycle.py), [`test_damage_is_charged_by_link_and_credited_when_paid`](../backend/tests/test_async_payments.py) e [`test_admin_who_takes_part_cannot_decide_damage_dispute`](../backend/tests/test_contests.py).
+
+**O cliente devolve antes.**
+- As diárias não usadas voltam: [`test_early_return_refunds_unused_days`](../backend/tests/test_contests.py).
+
+## Confiança e privacidade
+
+**O locador anuncia uma máquina que não tem.**
+- O anúncio só vai ao ar depois de um vídeo em que aparece, escrito num papel, um código de 6 caracteres gerado para aquele anúncio.
+
+**A foto do celular revela onde a máquina fica guardada.**
+- O GPS e os outros metadados são removidos das fotos e do vídeo publicados.
+- Prova: [`test_public_files_carry_no_metadata`](../backend/tests/test_photos.py) e [`test_verification_video_is_published_without_location`](../backend/tests/test_privacy.py).
+
+**A foto tratada não pode enganar o cliente.**
+- Só são permitidos ajustes globais e limitados (exposição, balanço de branco) e a troca do fundo por branco.
+- A original fica disponível e o recorte duvidoso é descartado.
+- Prova: [`test_doubtful_cutout_falls_back_to_adjusted`](../backend/tests/test_photos.py) e [`test_original_keeps_pixels`](../backend/tests/test_photos.py).
+
+**Cliente e locador tentam fechar o negócio por fora.**
+- Antes do pagamento, telefone, e-mail e link de WhatsApp somem das mensagens, incluindo as tentativas de driblar ("arroba", números com barras ou pontos).
+- Prova: [`test_messages.py`](../backend/tests/test_messages.py).
+- É um freio, não uma barreira: um número escrito por extenso ainda passa.
+
+**Um vídeo disfarçado tenta ler arquivos do servidor.**
+- O ffmpeg recebe o formato fixado pela extensão e nunca "adivinha". Assim, uma playlist HLS disfarçada de vídeo não consegue ler arquivos do servidor.
+- Prova: [`test_playlist_disguised_as_video_cannot_read_server_files`](../backend/tests/test_privacy.py).
+
+## Produção
+
+**Um cliente diz "deu erro".**
+- Toda resposta traz um `X-Request-ID`, e erro inesperado responde 500 com esse código.
+- O mesmo id aparece em cada linha de log JSON daquela requisição, então o suporte acha o caso na hora.
+- Prova: [`test_observability.py`](../backend/tests/test_observability.py).
+
+**O banco cai.**
+- `/health` diz que o processo vive. `/health/ready` responde 503 quando o banco não responde, e o balanceador tira a instância do tráfego.
+- Prova: [`test_not_ready_when_the_database_is_down`](../backend/tests/test_observability.py).
+
+**Robôs tentando senha ou cadastro em massa.**
+- O limite de requisições fica no banco, para valer entre instâncias, e guarda só um hash da chave, nunca o IP ou o e-mail.
+- Prova: [`test_ratelimit.py`](../backend/tests/test_ratelimit.py).

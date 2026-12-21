@@ -12,6 +12,20 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 >
 > **Publicar:** veja [docs/publicar.md](docs/publicar.md).
 
+## Destaques de engenharia
+
+**Stack:** Python 3.13 (FastAPI, SQLAlchemy 2, Alembic, pytest), um motor em C++17 ligado ao Python por pybind11, Postgres, e React Native com Expo para web, Android e iOS no mesmo código.
+
+- **Corridas provadas contra Postgres.** Dez clientes disputam a última máquina no mesmo segundo e só um leva. Sem o `SELECT ... FOR UPDATE`, o teste mostra 8 reservas para 2 máquinas.
+- **Idempotency-Key**, como no Stripe, em reserva, pagamento e saque. Um toque duplo no 3G da obra não cobra duas vezes.
+- **Webhooks "pelo menos uma vez"** do gateway (Asaas) processados uma única vez, mesmo chegando juntos ou fora de ordem.
+- **Extrato em partidas dobradas, com conciliação automática.** A cada execução da tarefa periódica, o sistema confere se o dinheiro de cada locação fecha e se ninguém sacou mais do que recebeu.
+- **Motor C++ com fallback em Python** de mesma API e mesmo resultado. É cerca de 20× mais rápido na busca por proximidade e 6× na foto com fundo branco ([benchmark](docs/benchmark.md)).
+- **Produção:** `X-Request-ID` em toda resposta e log JSON, erro 500 com código para o suporte, `/health/ready` que confere o banco, limite de requisições no banco e migrações Alembic.
+- **Mais de 470 testes de API** e testes nativos do motor (CTest). O CI roda tudo com o motor C++, com o fallback Python e contra Postgres.
+
+**[Casos reais que o backend resolve →](docs/casos-reais.md)** Cada situação da vida real, como o gateway repetindo aviso, o locador sumindo com o dinheiro ou a foto com o GPS de casa, aparece lá com o que o sistema faz e o teste que prova.
+
 ![Busca: máquinas ordenadas pela distância de Jundiaí, com a foto tratada da escolhida ao lado](docs/img/busca.png)
 
 | Fotos com fundo branco, sem retoque | Painel do locador | No celular |
@@ -117,6 +131,11 @@ A parte de cálculo fica no motor C++:
 
 O backend importa o módulo compilado quando ele existe. Se não existe, usa a versão em Python com a mesma API. Testes de paridade comparam as duas, inclusive bit a bit nas imagens, e o CI roda a suíte inteira com cada motor.
 
+O [benchmark](docs/benchmark.md) mede cenários do produto e confere que os dois motores dão o mesmo resultado antes de medir:
+- a busca em 50 mil máquinas cai de ~90 ms para ~5 ms;
+- a foto de 12 MP com fundo branco cai de ~830 ms para ~130 ms;
+- a cotação empata, porque a conta é menor que o custo de chamar o C++, e o documento explica por quê.
+
 ## Como rodar
 
 ### Docker (mais simples)
@@ -160,7 +179,7 @@ Todas usam a senha `demo1234`.
 |---|---|
 | `admin@ironrent.dev` | moderação |
 | `locadora1@ironrent.dev`, `locadora2@ironrent.dev`, `locadora3@ironrent.dev` | locadoras |
-| `cliente1@ironrent.dev`, `cliente2@ironrent.dev` | clientes |
+| `cliente1@ironrent.dev` a `cliente5@ironrent.dev` | clientes |
 
 Com `IRONRENT_ENV=production`, o seed só roda com `IRONRENT_DEMO=1` e uma senha própria de 12+ caracteres em `IRONRENT_DEMO_PASSWORD` (a `demo1234` é pública). Em produção, defina também `IRONRENT_SECRET` com 32 caracteres aleatórios ou mais e `IRONRENT_CORS` com a origem do site (sem `*`). A lista completa está em [docs/publicar.md](docs/publicar.md).
 
@@ -175,7 +194,12 @@ cd mobile && npx tsc --noEmit && npx expo lint && npm test
 cd uploads && npm test
 ```
 
-Para rodar a suíte da API também contra Postgres, defina `IRONRENT_TEST_DATABASE_URL` (ex.: `postgresql://postgres:senha@localhost:5432/ironrent_test`).
+Para rodar a suíte da API também contra Postgres, defina `IRONRENT_TEST_DATABASE_URL` (ex.: `postgresql://postgres:senha@localhost:5432/ironrent_test`). Os testes de corrida ([test_races.py](backend/tests/test_races.py)) só rodam assim: no SQLite em memória não há paralelismo real para provar.
+
+```bash
+docker run -d --rm --name ironrent-pg -e POSTGRES_PASSWORD=senha -e POSTGRES_DB=ironrent_test -p 5432:5432 postgres:16-alpine
+cd backend && python ../engine/bench/bench.py --write             # benchmark C++ x Python
+```
 
 O banco é criado e atualizado por migrações (Alembic, em [backend/app/migrations](backend/app/migrations)) na subida da API; um banco antigo é adotado sem perder dados.
 
