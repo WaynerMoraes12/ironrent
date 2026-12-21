@@ -153,6 +153,8 @@ class EquipmentOut(BaseModel):
     media: list[MediaOut]
     photos: list[PhotoOut]
     windows: list[WindowOut]
+    rating_avg: float | None = None  # média das avaliações visíveis (uma casa decimal)
+    rating_count: int = 0
 
 
 class RejectIn(BaseModel):
@@ -238,6 +240,8 @@ class BookingOut(BaseModel):
     payment_url: str | None = None  # página de pagamento do gateway, enquanto a pré-reserva espera
     charge_requests: list["ChargeRequestOut"] = []  # cobranças depois da reserva (diárias extras, dano)
     damage_items: list[DamageItemOut]
+    review: "ReviewOut | None" = None  # a avaliação do cliente, se já fez
+    review_until: datetime | None = None  # até quando o cliente pode avaliar (60 dias depois da devolução)
     created_at: datetime
 
 
@@ -377,6 +381,42 @@ class SettlePayoutIn(BaseModel):
 
 class WithdrawalIn(BaseModel):
     amount_cents: int = Field(ge=0, le=10**12)
+
+
+
+
+class ReviewIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=1000)
+
+
+class ReplyIn(BaseModel):
+    text: str = Field(min_length=2, max_length=1000)
+
+
+class ReviewOut(BaseModel):
+    id: int
+    booking_id: int
+    equipment_id: int
+    equipment_name: str
+    rating: int
+    comment: str
+    author_name: str  # primeiro nome e inicial do sobrenome
+    owner_reply: str | None
+    owner_reply_at: datetime | None
+    created_at: datetime
+
+
+class OwnerProfile(BaseModel):
+    id: int
+    name: str
+    member_since: datetime
+    cities: list[str]
+    rating_avg: float | None
+    rating_count: int
+    completed_rentals: int
+    equipments: list[EquipmentOut]
+    reviews: list[ReviewOut]
 
 
 BookingOut.model_rebuild()

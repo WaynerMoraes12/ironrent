@@ -1,16 +1,19 @@
-import { useRouter } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/api/client';
-import type { CalendarDay, Equipment } from '@/api/types';
+import type { CalendarDay, Equipment, Review } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { AvailabilityStrip, StripLegend, type Range } from '@/components/AvailabilityStrip';
 import { Badge, Button, Card, Choice, ErrorText, Loading, Notice, Plate, PlateValue, Row, T } from '@/components/ui';
 import { PhotoGallery } from '@/components/photos/PhotoGallery';
+import { ReviewList } from '@/components/reviews/ReviewList';
+import { Stars } from '@/components/reviews/Stars';
 import { Seo } from '@/components/site/Seo';
 import { VideoProof } from '@/components/VideoProof';
 import { addDays, dateRange, money, parseISODate, sizeLabel, today } from '@/lib/format';
+import { ratingText } from '@/lib/reviews';
 import { colors, fonts, space } from '@/theme';
 
 const HORIZON_DAYS = 90;
@@ -21,6 +24,7 @@ export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean
   const { user } = useAuth();
   const [eq, setEq] = useState<Equipment | null>(null);
   const [days, setDays] = useState<CalendarDay[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<Range>({ start: null, end: null });
   const [units, setUnits] = useState(1);
@@ -29,11 +33,12 @@ export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean
   useEffect(() => {
     let alive = true;
     const start = today();
-    Promise.all([api.equipment(id), api.calendar(id, start, addDays(start, HORIZON_DAYS - 1))])
-      .then(([e, cal]) => {
+    Promise.all([api.equipment(id), api.calendar(id, start, addDays(start, HORIZON_DAYS - 1)), api.equipmentReviews(id).catch(() => [])])
+      .then(([e, cal, revs]) => {
         if (!alive) return;
         setEq(e);
         setDays(cal);
+        setReviews(revs);
       })
       .catch((err) => alive && setError((err as Error).message));
     return () => {
@@ -77,7 +82,20 @@ export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean
         <Text accessibilityRole="header" aria-level={1} style={styles.name}>
           {eq.name}
         </Text>
-        <T v="small">Anunciada por {eq.owner_name}</T>
+        <View style={styles.byline}>
+          <T v="small">
+            Anunciada por{' '}
+            <Link href={{ pathname: '/locador/[id]', params: { id: String(eq.owner_id) } }} style={styles.ownerLink}>
+              {eq.owner_name}
+            </Link>
+          </T>
+          {eq.rating_count ? (
+            <View style={styles.rating}>
+              <Stars value={eq.rating_avg} />
+              <T v="small">{ratingText(eq.rating_avg, eq.rating_count)}</T>
+            </View>
+          ) : null}
+        </View>
         <View style={styles.badges}>
           <Badge label={sizeLabel[eq.size_class]} tone="brand" />
           <Badge label="Posse verificada por vídeo" tone="ok" />
@@ -129,6 +147,12 @@ export function EquipmentDetail({ id, withSeo }: { id: number; withSeo?: boolean
         </View>
       ) : null}
 
+      {reviews.length ? (
+        <Card title={`Avaliações de quem alugou (${eq.rating_count})`}>
+          <ReviewList reviews={reviews} />
+        </Card>
+      ) : null}
+
       {isOwner ? (
         <Notice>Este anúncio é seu. Gerencie datas e locações na aba Sou locador.</Notice>
       ) : (
@@ -147,6 +171,9 @@ const styles = StyleSheet.create({
   wrap: { gap: space(6) },
   kicker: { fontFamily: fonts.bold, fontSize: 14, color: colors.terracota },
   name: { fontFamily: fonts.displayBlack, fontSize: 46, lineHeight: 46, color: colors.barro },
+  byline: { gap: space(1.5) },
+  ownerLink: { fontFamily: fonts.bold, color: colors.terracota, textDecorationLine: 'underline' },
+  rating: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(1) },
   plate: {
     flexDirection: 'row',

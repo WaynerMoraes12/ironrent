@@ -15,7 +15,7 @@ def count(db, model, *where):
 
 def test_seed_creates_demo_data(db):
     seed(db, NOW)
-    assert count(db, models.User) == 6
+    assert count(db, models.User) == 9
     admin = db.scalar(select(models.User).where(models.User.email == "admin@ironrent.dev"))
     assert admin.is_admin and verify_password(DEMO_PASSWORD, admin.password_hash)
     assert count(db, models.Equipment, models.Equipment.status == "APROVADO") >= 18
@@ -27,10 +27,25 @@ def test_seed_creates_demo_data(db):
     assert sums and all(total == 0 for _, total in sums)
 
 
+def test_demo_reviews_come_from_finished_rentals(db):
+    seed(db, NOW)
+    reviews = list(db.scalars(select(models.Review)))
+    assert len(reviews) >= 8
+    assert len({r.author_id for r in reviews}) >= 4
+    for r in reviews:
+        b = db.get(models.Booking, r.booking_id)
+        assert b.status == "CONCLUIDA" and b.customer_id == r.author_id and b.equipment_id == r.equipment_id
+        assert r.created_at > b.returned_at
+    assert any(r.owner_reply for r in reviews)
+    for eq in db.scalars(select(models.Equipment)):
+        mine = [r.rating for r in reviews if r.equipment_id == eq.id]
+        assert (eq.rating_count, eq.rating_sum) == (len(mine), sum(mine))
+
+
 def test_seed_is_idempotent(db):
     seed(db, NOW)
     seed(db, NOW)
-    assert count(db, models.User) == 6
+    assert count(db, models.User) == 9
 
 
 def test_seeded_data_is_searchable(client, db_sessionmaker):

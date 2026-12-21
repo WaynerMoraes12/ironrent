@@ -77,6 +77,9 @@ class Equipment(Base):
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     verification_code: Mapped[str] = mapped_column(String(12))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    # Soma e quantidade das avaliações visíveis: a média sai daqui, sem consulta extra na busca.
+    rating_sum: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     owner: Mapped[User] = relationship()
     media: Mapped[list[EquipmentMedia]] = relationship(back_populates="equipment", cascade="all, delete-orphan")
@@ -257,3 +260,24 @@ class RateHit(Base):
     key: Mapped[str] = mapped_column(String(32), index=True)
     at: Mapped[datetime] = mapped_column(UTCDateTime)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+
+
+class Review(Base):
+    """Avaliação do cliente sobre uma locação que terminou (uma por locação); o locador responde uma vez."""
+
+    __tablename__ = "reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), unique=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipments.id"), index=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    rating: Mapped[int] = mapped_column(Integer)
+    comment: Mapped[str] = mapped_column(Text, default="")
+    owner_reply: Mapped[str | None] = mapped_column(Text, nullable=True)
+    owner_reply_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    hidden_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    hidden_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    equipment: Mapped[Equipment] = relationship()
+    author: Mapped[User] = relationship(foreign_keys=[author_id])

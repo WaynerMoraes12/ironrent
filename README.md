@@ -36,6 +36,7 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 - Pagamento pelo Asaas (Pix ou cartão) ou simulado no ambiente local. Cobranças extras (diárias a mais, dano) por link. Cancelamento. Laudo de dano: aceitar ou contestar.
 - Contestação de cobranças que o locador lança sozinho (não comparecimento, diárias extras): 72 h para contestar, e o locador só recebe depois do prazo ou da decisão.
 - Devolução antecipada devolve as diárias não usadas; se o locador cancelar uma locação paga, o cliente recebe tudo de volta mais uma multa.
+- Avaliação de 1 a 5 estrelas, com comentário, até 60 dias depois da devolução (uma por locação). A nota aparece na busca, no anúncio e na página pública do locador.
 
 **Locador**
 - Cadastro e edição da máquina. Mudar o valor declarado ou a categoria devolve o anúncio para análise.
@@ -44,10 +45,12 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 - Períodos de disponibilidade, painel de saldo (a receber e liberado) e locações recebidas.
 - Retirada, não comparecimento e devolução (em qualquer data entre a retirada e hoje) com laudo de dano por unidade (percentual e foto).
 - Fotos do anúncio com tratamento honesto (abaixo).
+- Página pública com as máquinas, as cidades, as locações concluídas e as avaliações; o locador responde cada avaliação uma vez.
 
 **Moderação**
 - Fila de anúncios: confere o vídeo com o código, aprova ou reprova com motivo.
 - Fotos novas de anúncios já aprovados: só vão ao ar depois de aprovadas.
+- Avaliação abusiva pode ser escondida com motivo; a média do anúncio é recalculada.
 - Disputas de dano e contestações de cobrança. Quem participa da locação não decide a disputa dela.
 
 ### Fotos com fundo branco, sem mentir sobre a máquina

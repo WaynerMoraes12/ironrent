@@ -11,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 from . import migrate
 from .services import segment
 from .services.media import move_legacy_documents
-from .api import account, admin, auth, bookings, equipments, health, leads, meta, private_media, search, tasks, webhooks
+from .api import account, admin, auth, bookings, equipments, health, leads, meta, private_media, reviews, search, tasks, webhooks
 from .config import settings
 from .db import SessionLocal, engine
 
@@ -53,7 +53,7 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
         raise exc
 
     for r in (
-        health.router, auth.router, account.router, leads.router, meta.router, search.router, equipments.router, bookings.router, admin.router,
+        health.router, auth.router, account.router, leads.router, meta.router, search.router, equipments.router, bookings.router, reviews.router, admin.router,
         private_media.router, webhooks.router, tasks.router,
     ):
         app.include_router(r, prefix=settings.api_prefix)

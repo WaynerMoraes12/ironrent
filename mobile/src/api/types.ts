@@ -179,6 +179,9 @@ export interface Equipment {
   media: Media[];
   photos: Photo[];
   windows: Window[];
+  /** média das avaliações visíveis (uma casa); null sem avaliação */
+  rating_avg: number | null;
+  rating_count: number;
 }
 
 export interface SearchResult extends Equipment {
@@ -247,6 +250,36 @@ export interface Booking {
   payment_url: string | null;
   /** cobranças depois da reserva (diárias extras, dano), pagas por link */
   charge_requests: ChargeRequest[];
+  /** a avaliação do cliente, se já fez */
+  review: Review | null;
+  /** até quando o cliente pode avaliar; null = ainda não (ou nunca) */
+  review_until: string | null;
+}
+
+export interface Review {
+  id: number;
+  booking_id: number;
+  equipment_id: number;
+  equipment_name: string;
+  rating: number;
+  comment: string;
+  /** primeiro nome e inicial do sobrenome */
+  author_name: string;
+  owner_reply: string | null;
+  owner_reply_at: string | null;
+  created_at: string;
+}
+
+export interface OwnerProfile {
+  id: number;
+  name: string;
+  member_since: string;
+  cities: string[];
+  rating_avg: number | null;
+  rating_count: number;
+  completed_rentals: number;
+  equipments: Equipment[];
+  reviews: Review[];
 }
 
 export interface Balance {

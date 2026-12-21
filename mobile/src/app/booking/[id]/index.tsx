@@ -6,6 +6,7 @@ import { api, mediaUrl } from '@/api/client';
 import type { Booking } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { statusTone } from '@/components/BookingRow';
+import { ReviewBox } from '@/components/reviews/ReviewBox';
 import { Badge, Button, Card, Divider, ErrorText, Field, Loading, Notice, PageTitle, RequireAuth, Row, Screen, T } from '@/components/ui';
 import { bookingStatusLabel, damageStatusLabel, dateRange, money, pct, shortDate, today } from '@/lib/format';
 import { colors, radius, space } from '@/theme';
@@ -302,6 +303,11 @@ function BookingInner() {
       {isOwner && b.status === 'EM_ANDAMENTO' ? (
         <Button label="Registrar devolução" onPress={() => router.push(`/owner/return/${b.id}`)} />
       ) : null}
+      <ReviewBox
+        booking={b}
+        viewer={isCustomer ? 'customer' : isOwner ? 'owner' : 'other'}
+        onChange={(review) => setB({ ...b, review })}
+      />
     </Screen>
   );
 }

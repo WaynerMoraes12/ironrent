@@ -31,6 +31,28 @@ USERS = [
     ("locadora3@ironrent.dev", "Sítio Boa Vista (José Almeida)", False),
     ("cliente1@ironrent.dev", "Construtora Alicerce", False),
     ("cliente2@ironrent.dev", "Empreiteira Horizonte", False),
+    ("cliente3@ironrent.dev", "Marques Engenharia", False),
+    ("cliente4@ironrent.dev", "Pavimenta Sul", False),
+    ("cliente5@ironrent.dev", "Construtora Vale Verde", False),
+]
+
+# Locações antigas já encerradas, com a avaliação do cliente (e às vezes a resposta do locador):
+# (máquina em MACHINES, cliente 1–5, começou há N dias, diárias, nota, comentário, resposta)
+PAST_REVIEWS = [
+    (0, 3, 70, 5, 5, "Máquina bem conservada, chegou no canteiro no horário combinado.", None),
+    (0, 4, 45, 3, 4, "Boa retro, ar-condicionado funcionando. Só a retirada no fim demorou um pouco.",
+     "Obrigado! Agora deixamos o caminhão da retirada agendado já na entrega."),
+    (1, 1, 60, 7, 5, "Escavadeira forte, esteira em bom estado. Rendeu muito na terraplenagem.", None),
+    (2, 5, 25, 2, 3, "Funcionou, mas a vassoura recolhedora veio com as cerdas gastas.",
+     "Trocamos a vassoura depois da sua locação. Obrigado pelo aviso."),
+    (6, 1, 65, 4, 5, "Retro muito bem cuidada, manual e chave reserva junto. Voltaremos a alugar.", None),
+    (7, 4, 40, 4, 5, "Pá carregadeira sem nenhum vazamento, pneus bons. Recomendo.", None),
+    (9, 3, 35, 5, 4, "Caminhão em dia e com a documentação certinha.", None),
+    (10, 5, 20, 2, 5, "Sapo pequeno, mas resolveu as valas da calçada em dois dias.", None),
+    (12, 2, 55, 3, 5, "Trator simples e confiável, veio com a grade como prometido.", None),
+    (13, 5, 50, 10, 5, "D6T impecável. Fechamos a abertura da estrada antes do prazo.", None),
+    (13, 2, 30, 6, 4, "Ótima máquina. O frete até a fazenda é à parte, combine antes.",
+     "Isso mesmo, o transporte é combinado à parte. Deixamos isso escrito no anúncio."),
 ]
 
 # (dono, nome, categoria, valor declarado R$, diária R$, unidades, cidade, descrição, foto em fotos_demo/)
@@ -93,6 +115,25 @@ def _booking(db: Session, eq: models.Equipment, customer: models.User, start: da
     db.flush()
     ledger.record_rental_charge(db, b, subtotal, fee, payout, eq.owner_id)
     return b
+
+
+def _past_review(db: Session, eq: models.Equipment, customer: models.User, start: date, days: int, rating: int,
+                 comment: str, reply: str | None, now: datetime) -> None:
+    b = _booking(db, eq, customer, start, days, "CONCLUIDA", now)
+    begun = datetime(start.year, start.month, start.day, 11, tzinfo=timezone.utc)
+    b.created_at = begun - timedelta(days=6)
+    b.term_accepted_at = b.created_at
+    b.started_at = begun
+    b.returned_date = b.end_date
+    b.returned_at = begun + timedelta(days=days - 1, hours=8)
+    ledger.release_payouts(db, b)
+    written = b.returned_at + timedelta(days=1)
+    db.add(models.Review(
+        booking_id=b.id, equipment_id=eq.id, owner_id=eq.owner_id, author_id=customer.id, rating=rating,
+        comment=comment, owner_reply=reply, owner_reply_at=written + timedelta(hours=5) if reply else None, created_at=written,
+    ))
+    eq.rating_sum += rating
+    eq.rating_count += 1
 
 
 def _photo_sources() -> dict[str, dict]:
@@ -180,6 +221,7 @@ def seed(db: Session, now: datetime | None = None, password: str = DEMO_PASSWORD
     db.flush()
     owners = {1: users[1], 2: users[2], 3: users[3]}
     c1, c2 = users[4], users[5]
+    customers = {i + 1: u for i, u in enumerate(users[4:9])}
 
     eqs = [_equipment(owners[s[0]], s, "APROVADO", today) for s in MACHINES]
     eqs.append(_equipment(owners[PENDING[0]], PENDING, "EM_ANALISE", today))
@@ -214,6 +256,9 @@ def seed(db: Session, now: datetime | None = None, password: str = DEMO_PASSWORD
     done.returned_date = done.end_date
     done.returned_at = now - timedelta(days=18)
     ledger.release_payouts(db, done)
+
+    for idx, who, ago, days, rating, comment, reply in PAST_REVIEWS:
+        _past_review(db, eqs[idx], customers[who], today - timedelta(days=ago), days, rating, comment, reply, now)
 
     db.commit()
     attach_demo_photos(db)

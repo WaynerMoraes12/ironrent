@@ -4,11 +4,13 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { mediaUrl } from '@/api/client';
 import type { SearchResult } from '@/api/types';
 import { km, money, sizeLabel } from '@/lib/format';
+import { ratingShort } from '@/lib/reviews';
 import { colors, fonts, focusRing, radius, space, type } from '@/theme';
 
 /** Linha de resultado: distância à esquerda (o que o cliente decide primeiro), máquina ao centro, diária à direita. */
 export function EquipmentRow({ item, selected, onPress }: { item: SearchResult; selected?: boolean; onPress: () => void }) {
   const distance = km(item.distance_km);
+  const rating = ratingShort(item.rating_avg, item.rating_count);
   return (
     <Pressable
       onPress={onPress}
@@ -39,6 +41,12 @@ export function EquipmentRow({ item, selected, onPress }: { item: SearchResult; 
         </Text>
         <Text style={type.small} numberOfLines={1}>
           {item.city}
+          {rating ? (
+            <Text accessibilityLabel={`nota ${rating.replace(' (', ', ').replace(')', ' avaliações')}`}>
+              {'   '}
+              <Text style={styles.star}>★</Text> {rating}
+            </Text>
+          ) : null}
         </Text>
         <Text style={styles.meta}>
           {sizeLabel[item.size_class]}
@@ -84,6 +92,7 @@ const styles = StyleSheet.create({
   thumbImg: { width: '100%', height: '100%', backgroundColor: colors.branco },
   noPhoto: { fontFamily: fonts.medium, fontSize: 11, color: colors.apagado },
   body: { flex: 1, gap: 2 },
+  star: { color: colors.ambar },
   meta: { fontFamily: fonts.semibold, fontSize: 12, color: colors.oliva, marginTop: 2 },
   price: { alignItems: 'flex-end' },
   priceValue: { fontFamily: fonts.displayBlack, fontSize: 22, lineHeight: 24, color: colors.barro, fontVariant: ['tabular-nums'] },

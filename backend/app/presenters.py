@@ -58,14 +58,17 @@ def equipment_out(eq: Equipment, reveal_private: bool) -> EquipmentOut:
         # cliente só vê foto moderada; dono e admin veem todas, com o status
         photos=[photo_out(p) for p in eq.photos if reveal_private or p.review_status == "APROVADA"],
         windows=[WindowOut.model_validate(w) for w in eq.windows],
+        rating_avg=round(eq.rating_sum / eq.rating_count, 1) if eq.rating_count else None,
+        rating_count=eq.rating_count,
     )
 
 
 from sqlalchemy import func, select  # noqa: E402
 from sqlalchemy.orm import object_session  # noqa: E402
 
-from .models import Booking, ChargeRequest, LedgerEntry, Payout  # noqa: E402
-from .schemas import BookingOut, ChargeRequestOut, DamageItemOut  # noqa: E402
+from .models import Booking, ChargeRequest, LedgerEntry, Payout, Review  # noqa: E402
+from .services.reviews import public_name, review_until  # noqa: E402
+from .schemas import BookingOut, ChargeRequestOut, DamageItemOut, ReviewOut  # noqa: E402
 
 
 def _money_view(b: Booking) -> dict:
@@ -136,5 +139,21 @@ def booking_out(b: Booking) -> BookingOut:
             )
             for d in b.damage_items
         ],
+        review=_my_review(b),
+        review_until=review_until(b),
         created_at=b.created_at,
+    )
+
+
+def _my_review(b: Booking) -> ReviewOut | None:
+    db = object_session(b)
+    r = db.scalar(select(Review).where(Review.booking_id == b.id)) if db else None
+    return review_out(r) if r is not None else None
+
+
+def review_out(r: Review) -> ReviewOut:
+    return ReviewOut(
+        id=r.id, booking_id=r.booking_id, equipment_id=r.equipment_id, equipment_name=r.equipment.name,
+        rating=r.rating, comment=r.comment, author_name=public_name(r.author.name),
+        owner_reply=r.owner_reply, owner_reply_at=r.owner_reply_at, created_at=r.created_at,
     )

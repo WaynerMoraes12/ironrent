@@ -11,6 +11,7 @@
         { "source": "/booking/:id/pay", "destination": "/booking/[id]/pay.html" },
         { "source": "/booking/:id", "destination": "/booking/[id].html" },
         { "source": "/equipment/:id", "destination": "/equipment/[id].html" },
+        { "source": "/locador/:id", "destination": "/locador/[id].html" },
         { "source": "/owner/equipment/:id/availability", "destination": "/owner/equipment/[id]/availability.html" },
         { "source": "/owner/equipment/:id/edit", "destination": "/owner/equipment/[id]/edit.html" },
         { "source": "/owner/equipment/:id", "destination": "/owner/equipment/[id].html" },
