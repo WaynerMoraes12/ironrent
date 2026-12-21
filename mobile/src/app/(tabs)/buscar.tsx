@@ -11,14 +11,27 @@ import { EquipmentRow } from '@/components/EquipmentRow';
 import { LeadForm } from '@/components/site/LeadForm';
 import { Seo } from '@/components/site/SitePage';
 import { Button, Card, Empty, ErrorText, Field, Loading, PageTitle, T } from '@/components/ui';
+import { orderNote, PRICE_CAPS, type SearchSort } from '@/lib/searchFilters';
 import { findCity, normalize } from '@/lib/text';
-import { colors, fonts, radius, space, WIDE } from '@/theme';
+import { colors, focusRing, fonts, radius, space, WIDE } from '@/theme';
 
 type Place = { label: string; lat: number; lon: number } | null;
+type Filters = { category: string | null; maxRate: number | null; sort: SearchSort };
+const NO_FILTERS: Filters = { category: null, maxRate: null, sort: null };
+
+const query = (text: string, p: Place, f: Filters) => ({
+  q: text,
+  lat: p?.lat,
+  lon: p?.lon,
+  radius_km: p ? 300 : undefined,
+  category: f.category ?? undefined,
+  max_rate_cents: f.maxRate ?? undefined,
+  sort: f.sort ?? undefined,
+});
 
 export default function SearchScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ q?: string; cidade?: string }>();
+  const params = useLocalSearchParams<{ q?: string; cidade?: string; tipo?: string }>();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
 
@@ -32,19 +45,25 @@ export default function SearchScreen() {
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Filters>({ ...NO_FILTERS, category: params.tipo ?? null });
+  const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
 
   useEffect(() => {
     api
       .cities()
       .then(setCities)
       .catch(() => setCities([]));
+    api
+      .categories()
+      .then(setCategories)
+      .catch(() => setCategories([]));
   }, []);
 
-  async function search(nextPlace: Place = place, text = q) {
+  async function search(nextPlace: Place = place, text = q, f: Filters = filters) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.search({ q: text, lat: nextPlace?.lat, lon: nextPlace?.lon, radius_km: nextPlace ? 300 : undefined });
+      const res = await api.search(query(text, nextPlace, f));
       setResults(res);
       setSearched(text);
       setSelected(wide && res.length ? res[0].id : null);
@@ -65,7 +84,7 @@ export default function SearchScreen() {
     const p = c ? { label: `${c.name}/${c.uf}`, lat: c.lat, lon: c.lon } : null;
     const text = params.q ?? '';
     api
-      .search({ q: text, lat: p?.lat, lon: p?.lon, radius_km: p ? 300 : undefined })
+      .search(query(text, p, { ...NO_FILTERS, category: params.tipo ?? null }))
       .then((res) => {
         setPlace(p);
         setResults(res);
@@ -109,6 +128,14 @@ export default function SearchScreen() {
 
   const cityMatches = cityQuery.trim() ? cities.filter((c) => normalize(c.name).includes(normalize(cityQuery))).slice(0, 6) : [];
 
+  const filtered = filters.category !== null || filters.maxRate !== null;
+
+  function setFilter(change: Partial<Filters>) {
+    const next = { ...filters, ...change };
+    setFilters(next);
+    search(place, searched, next);
+  }
+
   function open(item: SearchResult) {
     if (wide) setSelected(item.id);
     else router.push(`/equipment/${item.id}`);
@@ -145,12 +172,38 @@ export default function SearchScreen() {
               ))}
             </View>
           ) : null}
-          <T v="small">
-            {place ? `Ordenado pela distância de ${place.label}, até 300 km.` : 'Sem localização: mostrando todas, em ordem alfabética.'}
-          </T>
+          <T v="small">{orderNote(filters.sort, place?.label ?? null)}</T>
         </View>
         <Button label="Buscar" onPress={() => search()} loading={loading} />
       </Card>
+      <View style={styles.filters}>
+        {categories.length ? (
+          <FilterRow
+            label="Tipo"
+            value={filters.category}
+            onChange={(v) => setFilter({ category: v })}
+            options={categories.map((c) => ({ value: c.name, label: `${c.name} (${c.count})` }))}
+            allLabel="Todos"
+          />
+        ) : null}
+        <FilterRow
+          label="Diária"
+          value={filters.maxRate === null ? null : String(filters.maxRate)}
+          onChange={(v) => setFilter({ maxRate: v === null ? null : Number(v) })}
+          options={PRICE_CAPS.map((c) => ({ value: String(c.cents), label: c.label }))}
+          allLabel="Qualquer valor"
+        />
+        <FilterRow
+          label="Ordem"
+          value={filters.sort}
+          onChange={(v) => setFilter({ sort: v as SearchSort })}
+          options={[
+            { value: 'preco', label: 'Menor diária' },
+            { value: 'avaliacao', label: 'Mais bem avaliadas' },
+          ]}
+          allLabel={place ? 'Mais perto' : 'Nome'}
+        />
+      </View>
       <ErrorText error={error} />
       {results?.length ? (
         <Text style={styles.count}>
@@ -173,7 +226,14 @@ export default function SearchScreen() {
           <View style={styles.narrowPad}>
             <Empty
               title="Nenhuma máquina encontrada"
-              text={place ? 'Tente outro nome ou outra cidade. Buscamos num raio de 300 km.' : 'Tente outro nome de máquina.'}
+              text={
+                filtered
+                  ? 'Nenhuma máquina passa em todos os filtros escolhidos.'
+                  : place
+                    ? 'Tente outro nome ou outra cidade. Buscamos num raio de 300 km.'
+                    : 'Tente outro nome de máquina.'
+              }
+              action={filtered ? <Button label="Limpar filtros" variant="secondary" onPress={() => setFilter(NO_FILTERS)} /> : undefined}
             />
             <View style={styles.alert}>
               <T v="heading">Avisamos quando aparecer</T>
@@ -226,7 +286,66 @@ export default function SearchScreen() {
   );
 }
 
+/** Uma linha de filtro: "todos" mais as opções, roláveis na horizontal. */
+function FilterRow({
+  label,
+  value,
+  onChange,
+  options,
+  allLabel,
+}: {
+  label: string;
+  value: string | null;
+  onChange: (v: string | null) => void;
+  options: { value: string; label: string }[];
+  allLabel: string;
+}) {
+  const all = [{ value: null as string | null, label: allLabel }, ...options];
+  return (
+    <View style={styles.filterRow}>
+      <Text style={styles.filterLabel}>{label}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChips}>
+        <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.filterChips}>
+          {all.map((o) => {
+            const active = o.value === value;
+            return (
+              <Pressable
+                key={o.value ?? 'todos'}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: active }}
+                onPress={() => onChange(o.value)}
+                style={({ focused }: { pressed: boolean; focused?: boolean }) => [
+                  styles.filterChip,
+                  active && styles.filterChipOn,
+                  focused && focusRing,
+                ]}>
+                <Text style={[styles.filterChipText, active && styles.filterChipTextOn]}>{o.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  filters: { gap: space(2.5) },
+  filterRow: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
+  filterLabel: { width: 52, fontFamily: fonts.bold, fontSize: 13, color: colors.apagado },
+  filterChips: { flexDirection: 'row', gap: space(2), paddingVertical: 2 },
+  filterChip: {
+    paddingHorizontal: space(3),
+    minHeight: 34,
+    justifyContent: 'center',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: colors.linhaForte,
+    backgroundColor: colors.superficie,
+  },
+  filterChipOn: { borderColor: colors.barro, backgroundColor: colors.barro },
+  filterChipText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.carvao },
+  filterChipTextOn: { color: colors.branco },
   screen: { flex: 1, backgroundColor: colors.areia },
   split: { flex: 1, flexDirection: 'row' },
   listCol: { width: 480, borderRightWidth: 1, borderRightColor: colors.linha },

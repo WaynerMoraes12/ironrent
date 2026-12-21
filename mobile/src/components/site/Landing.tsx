@@ -59,22 +59,29 @@ function Hero({ spotlight }: { spotlight?: SearchResult }) {
   const [city, setCity] = useState('');
   const [cities, setCities] = useState<City[]>([]);
   const [picked, setPicked] = useState<City | null>(null);
+  // Atalhos pelos tipos que têm anúncio no ar; a lista fixa só aparece se a API não responder.
+  const [kinds, setKinds] = useState<string[]>([...CATEGORIES]);
 
   useEffect(() => {
     api
       .cities()
       .then(setCities)
       .catch(() => setCities([]));
+    api
+      .categories()
+      .then((list) => list.length && setKinds(list.slice(0, 8).map((c) => c.name)))
+      .catch(() => undefined);
   }, []);
 
   const matches = city.trim() && !picked ? cities.filter((c) => normalize(c.name).startsWith(normalize(city))).slice(0, 5) : [];
 
-  function go(machine = q) {
+  function go(machine = q, kind?: string) {
     const c = picked ?? findCity(cities, city);
     router.push({
       pathname: '/buscar',
       params: {
         q: machine.trim() || undefined,
+        tipo: kind,
         cidade: c ? `${c.name}/${c.uf}` : city.trim() || undefined,
       },
     });
@@ -148,11 +155,11 @@ function Hero({ spotlight }: { spotlight?: SearchResult }) {
             <Button label="Buscar máquina" onPress={() => go()} style={styles.searchButton} />
           </View>
           <View style={styles.cats}>
-            {CATEGORIES.map((c) => (
+            {kinds.map((c) => (
               <Pressable
                 key={c}
                 accessibilityRole="link"
-                onPress={() => go(c)}
+                onPress={() => go('', c)}
                 style={({ focused, hovered }: Hover) => [styles.cat, hovered && styles.catHover, focused && focusRing]}>
                 <Text style={styles.catText}>{c}</Text>
               </Pressable>

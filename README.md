@@ -31,6 +31,7 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 
 **Cliente**
 - Busca por nome, ordenada pela distância: localização do aparelho ou cidade digitada, raio de 300 km.
+- Filtros por tipo de máquina (só os que têm anúncio no ar) e por diária máxima; ordem por distância, menor diária ou nota. Os atalhos de tipo da página inicial abrem a busca já filtrada.
 - Régua de 90 dias com as unidades livres em cada dia. O cliente escolhe o período e a quantidade.
 - Pré-reserva com aceite do termo de responsabilidade. Ela segura as unidades por 30 minutos; sem pagamento, expira e as unidades voltam.
 - Pagamento pelo Asaas (Pix ou cartão) ou simulado no ambiente local. Cobranças extras (diárias a mais, dano) por link. Cancelamento. Laudo de dano: aceitar ou contestar.

@@ -161,8 +161,19 @@ export const api = {
   // catálogo
   cities: () => request<City[]>('GET', '/cities'),
   terms: () => request<Term>('GET', '/terms'),
-  search: (p: { q?: string; lat?: number; lon?: number; start?: string; end?: string; size?: string; radius_km?: number }) =>
-    request<SearchResult[]>('GET', `/search${qs(p)}`),
+  search: (p: {
+    q?: string;
+    lat?: number;
+    lon?: number;
+    start?: string;
+    end?: string;
+    size?: string;
+    radius_km?: number;
+    category?: string;
+    max_rate_cents?: number;
+    sort?: 'preco' | 'avaliacao';
+  }) => request<SearchResult[]>('GET', `/search${qs(p)}`),
+  categories: () => request<{ name: string; count: number }[]>('GET', '/categories'),
   equipment: (id: number) => request<Equipment>('GET', `/equipments/${id}`),
   calendar: (id: number, from: string, to: string) => request<CalendarDay[]>('GET', `/equipments/${id}/calendar${qs({ from, to })}`),
 

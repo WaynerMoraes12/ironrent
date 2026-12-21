@@ -28,6 +28,9 @@ export const pct = (bps: number) => `${(bps / 100).toLocaleString('pt-BR', { max
 export const km = (value: number | null) =>
   value === null ? null : value < 10 ? `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km` : `${Math.round(value)} km`;
 
+/** "a 35 km" na linha da cidade; perto demais vira "a menos de 1 km". */
+export const distanceText = (value: number | null) => (value === null ? null : value < 1 ? 'a menos de 1 km' : `a ${km(value)}`);
+
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 

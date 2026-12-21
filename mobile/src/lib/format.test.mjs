@@ -26,3 +26,12 @@ test('entradas inválidas', () => {
   assert.equal(parseMoney('0'), null);
   assert.equal(parseMoney('-5'), null);
 });
+
+test('distância por extenso para a linha da cidade', async () => {
+  const { distanceText } = await import('./format.ts');
+  assert.equal(distanceText(0), 'a menos de 1 km');
+  assert.equal(distanceText(0.4), 'a menos de 1 km');
+  assert.equal(distanceText(3.25), 'a 3,3 km');
+  assert.equal(distanceText(35.4), 'a 35 km');
+  assert.equal(distanceText(null), null);
+});

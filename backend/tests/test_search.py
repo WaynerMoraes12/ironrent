@@ -73,3 +73,57 @@ def test_search_invalid_dates(client):
 def test_search_rejects_huge_date_range(client):
     r = client.get("/search", params={"start": "2027-03-01", "end": "2099-03-01"})
     assert r.status_code == 422
+
+
+# --- filtros e ordenação ---
+
+def _mixed(client, owner, admin):
+    cheap = approved_equipment(client, owner, admin, name="Retro barata", daily_rate_cents=80_000, lat=CURITIBA[0], lon=CURITIBA[1])
+    pricey = approved_equipment(client, owner, admin, name="Retro cara", daily_rate_cents=250_000, lat=SP[0], lon=SP[1])
+    roller = approved_equipment(
+        client, owner, admin, name="Rolo liso", category="Rolo compactador", daily_rate_cents=150_000, lat=CAMPINAS[0], lon=CAMPINAS[1]
+    )
+    return cheap, pricey, roller
+
+
+def test_filter_by_category_ignores_case_and_accents(client, owner, admin):
+    cheap, pricey, roller = _mixed(client, owner, admin)
+    assert [r["id"] for r in search(client, category="rolo COMPACTADOR")] == [roller["id"]]
+    assert {r["id"] for r in search(client, category="Retroescavadeira")} == {cheap["id"], pricey["id"]}
+
+
+def test_filter_by_highest_daily_rate(client, owner, admin):
+    cheap, pricey, roller = _mixed(client, owner, admin)
+    assert {r["id"] for r in search(client, max_rate_cents=150_000)} == {cheap["id"], roller["id"]}
+
+
+def test_sort_by_price(client, owner, admin):
+    cheap, pricey, roller = _mixed(client, owner, admin)
+    res = search(client, sort="preco", lat=SP[0], lon=SP[1], radius_km=1000)
+    assert [r["id"] for r in res] == [cheap["id"], roller["id"], pricey["id"]]
+    assert res[0]["distance_km"] is not None  # a distância continua no resultado
+
+
+def test_sort_by_rating_puts_unrated_last(client, db_sessionmaker, owner, admin):
+    cheap, pricey, roller = _mixed(client, owner, admin)
+    from app import models
+
+    with db_sessionmaker() as s:
+        for eq_id, total, count in ((pricey["id"], 9, 2), (roller["id"], 5, 1)):
+            e = s.get(models.Equipment, eq_id)
+            e.rating_sum, e.rating_count = total, count
+        s.commit()
+    res = search(client, sort="avaliacao")
+    assert [r["id"] for r in res] == [roller["id"], pricey["id"], cheap["id"]]
+
+
+def test_unknown_sort_is_refused(client):
+    assert client.get("/search", params={"sort": "aleatorio"}).status_code == 422
+
+
+def test_categories_list_counts_only_listed_machines(client, owner, admin):
+    _mixed(client, owner, admin)
+    create_equipment(client, owner, name="Guindaste em análise", category="Guindaste")
+    r = client.get("/categories")
+    assert r.status_code == 200
+    assert r.json() == [{"name": "Retroescavadeira", "count": 2}, {"name": "Rolo compactador", "count": 1}]

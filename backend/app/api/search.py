@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import math
 from datetime import date, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import engine
@@ -33,6 +34,9 @@ def search(
     start: date | None = None,
     end: date | None = None,
     size: str | None = Query(default=None, pattern="^(PEQUENO|MEDIO|GRANDE)$"),
+    category: str | None = Query(default=None, max_length=80),
+    max_rate_cents: int | None = Query(default=None, gt=0, le=10**10),
+    sort: Literal["distancia", "preco", "avaliacao"] | None = None,
     db: Session = Depends(get_db),
     now: datetime = Depends(get_now),
 ):
@@ -48,6 +52,11 @@ def search(
     stmt = select(Equipment).where(Equipment.status == "APROVADO")
     for token in normalize(q).split():
         stmt = stmt.where(Equipment.search_text.contains(token, autoescape=True))
+    wanted = normalize(category or "")
+    if wanted:  # o texto de busca já tem a categoria sem acento: corta no banco, confere exato depois
+        stmt = stmt.where(Equipment.search_text.contains(wanted, autoescape=True))
+    if max_rate_cents is not None:
+        stmt = stmt.where(Equipment.daily_rate_cents <= max_rate_cents)
     if lat is not None and lon is not None:
         # Pré-ordena no banco por distância aproximada, para o teto de candidatos cortar os mais longe.
         k = math.cos(math.radians(lat))
@@ -58,6 +67,8 @@ def search(
     candidates = list(db.scalars(stmt.limit(MAX_CANDIDATES)))
     if size:
         candidates = [eq for eq in candidates if classify(eq.declared_value_cents)[0] == size]
+    if wanted:
+        candidates = [eq for eq in candidates if normalize(eq.category) == wanted]
 
     # Proximidade: motor C++ (ou fallback) calcula distâncias e ordena.
     if lat is not None and lon is not None:
@@ -65,6 +76,11 @@ def search(
         ordered = [(candidates[i], d) for i, d in ranked]
     else:
         ordered = [(eq, None) for eq in sorted(candidates, key=lambda e: (normalize(e.name), e.id))]
+    # Ordenação estável: empates ficam na ordem de distância (ou de nome, sem localização).
+    if sort == "preco":
+        ordered.sort(key=lambda pair: pair[0].daily_rate_cents)
+    elif sort == "avaliacao":
+        ordered.sort(key=lambda pair: (-(pair[0].rating_sum / pair[0].rating_count) if pair[0].rating_count else 1, -pair[0].rating_count))
 
     results: list[SearchResult] = []
     if start and end:
@@ -81,3 +97,15 @@ def search(
         if len(results) >= MAX_RESULTS:
             break
     return results
+
+
+@router.get("/categories")
+def categories(db: Session = Depends(get_db)):
+    """Tipos de máquina com anúncio no ar, do mais comum para o menos."""
+    rows = db.execute(
+        select(Equipment.category, func.count(Equipment.id))
+        .where(Equipment.status == "APROVADO")
+        .group_by(Equipment.category)
+        .order_by(func.count(Equipment.id).desc(), Equipment.category)
+    ).all()
+    return [{"name": name, "count": n} for name, n in rows]
