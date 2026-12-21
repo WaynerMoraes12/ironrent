@@ -18,6 +18,7 @@ import { findCity } from '@/lib/text';
 import { colors, focusRing, fonts, radius, space } from '@/theme';
 
 type Place = { label: string; lat: number; lon: number } | null;
+const HERE = 'Sua localização';
 type Filters = { category: string | null; maxRate: number | null; sort: SearchSort };
 type Period = { start: string | null; end: string | null };
 const NO_FILTERS: Filters = { category: null, maxRate: null, sort: null };
@@ -53,6 +54,7 @@ export default function SearchScreen() {
   const [place, setPlace] = useState<Place>(null);
   const [period, setPeriod] = useState<Period>(urlPeriod);
   const [cities, setCities] = useState<City[]>([]);
+  const [citiesState, setCitiesState] = useState<'carregando' | 'ok' | 'erro'>('carregando');
   const [results, setResults] = useState<SearchResult[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -60,12 +62,21 @@ export default function SearchScreen() {
   const [filters, setFilters] = useState<Filters>({ ...NO_FILTERS, category: params.tipo ?? null });
   const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
   const [barKey, setBarKey] = useState(0);
+  const [barInitial, setBarInitial] = useState<Trip>({
+    q: params.q ?? '',
+    city: params.cidade ?? '',
+    start: urlPeriod.start,
+    end: urlPeriod.end,
+  });
 
   useEffect(() => {
     api
       .cities()
-      .then(setCities)
-      .catch(() => setCities([]));
+      .then((list) => {
+        setCities(list);
+        setCitiesState('ok');
+      })
+      .catch(() => setCitiesState('erro'));
     api
       .categories()
       .then(setCategories)
@@ -97,7 +108,7 @@ export default function SearchScreen() {
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
-    if (params.cidade && !cities.length) return; // espera a lista de cidades para achar a coordenada
+    if (params.cidade && citiesState === 'carregando') return; // espera a lista de cidades para achar a coordenada
     started.current = true;
     const c = params.cidade ? findCity(cities, params.cidade) : undefined;
     const p = placeOf(c);
@@ -108,11 +119,16 @@ export default function SearchScreen() {
         if (mine !== lastSearch.current) return;
         setResults(res);
         setPlace(p);
-        if (params.cidade && !c) setError(`Ainda não temos ${params.cidade} na lista. Digite a cidade mais próxima da obra.`);
+        if (params.cidade && !c)
+          setError(
+            citiesState === 'erro'
+              ? 'Não carregamos a lista de cidades. Mostrando as máquinas sem a distância até a obra.'
+              : `Ainda não temos ${params.cidade} na lista. Digite a cidade mais próxima da obra.`,
+          );
       })
       .catch((e) => mine === lastSearch.current && setError((e as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cities]);
+  }, [citiesState]);
 
   async function useMyLocation() {
     setLocating(true);
@@ -124,7 +140,7 @@ export default function SearchScreen() {
         return;
       }
       const pos = await Location.getCurrentPositionAsync({});
-      await search({ label: 'Sua localização', lat: pos.coords.latitude, lon: pos.coords.longitude });
+      await search({ label: HERE, lat: pos.coords.latitude, lon: pos.coords.longitude });
     } catch {
       setError('Não foi possível obter sua localização. Digite a cidade da obra.');
     } finally {
@@ -134,7 +150,8 @@ export default function SearchScreen() {
 
   async function onTrip(trip: Trip, city: City | undefined) {
     const typed = trip.city.trim();
-    const p = city ? placeOf(city) : typed ? place : null;
+    // Campo vazio depois de "Usar minha localização": continua medindo a distância de onde a pessoa está.
+    const p = city ? placeOf(city) : typed || place?.label === HERE ? place : null;
     await search(p, trip.q.trim(), filters, { start: trip.start, end: trip.end });
     if (typed && !city) setError(`Não achamos “${typed}”. Escolha uma cidade da lista que aparece ao digitar.`);
   }
@@ -154,6 +171,7 @@ export default function SearchScreen() {
 
   function clearAll() {
     setFilters(NO_FILTERS);
+    setBarInitial({ q: '', city: '', start: null, end: null });
     setBarKey((k) => k + 1);
     search(null, '', NO_FILTERS, { start: null, end: null });
   }
@@ -256,7 +274,7 @@ export default function SearchScreen() {
           <View style={styles.inner}>
             <TripSearch
               key={barKey}
-              initial={{ q: params.q ?? '', city: params.cidade ?? '', start: urlPeriod.start, end: urlPeriod.end }}
+              initial={barInitial}
               cities={cities}
               onSearch={onTrip}
               busy={loading}
