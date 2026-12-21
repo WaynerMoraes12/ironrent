@@ -90,6 +90,49 @@ def test_request_still_running_answers_409(client, db_sessionmaker, owner, admin
     assert "processando" in r.json()["detail"]
 
 
+def test_claim_left_by_a_crash_says_to_check_before_retrying(client, db_sessionmaker, owner, admin, customer, clock):
+    """Processo caiu no meio: a chave fica sem resposta. Depois de uns minutos, o aviso muda."""
+    eq = approved_equipment(client, owner, admin, units=3)
+    body = {"equipment_id": eq["id"], "start_date": "2027-03-10", "end_date": "2027-03-12", "units": 1,
+            "accept_terms": True, "term_version": TERM_VERSION}
+    from app import idempotency
+
+    with db_sessionmaker() as s:
+        s.add(IdempotencyKey(user_id=customer["_id"], key="k-4", scope="POST /bookings",
+                             request_hash=idempotency.fingerprint("POST /bookings", body),
+                             created_at=clock.now - timedelta(minutes=5), expires_at=clock.now + timedelta(hours=23)))
+        s.commit()
+    r = _book(client, customer, eq["id"], key="k-4")
+    assert r.status_code == 409
+    assert "Confira" in r.json()["detail"]
+    assert _count(db_sessionmaker, Booking) == 0
+
+
+def test_withdrawal_that_breaks_after_saving_is_not_repeated(client, db_sessionmaker, owner, admin, customer, clock, monkeypatch):
+    """O saque ficou gravado e o envio do PIX quebrou: repetir com a mesma chave não cria outro saque."""
+    from app.services import payouts
+
+    from .test_withdrawals import concluded, set_pix
+
+    eq = approved_equipment(client, owner, admin, units=1)
+    concluded(client, clock, owner, customer, eq["id"])
+    set_pix(client, owner)
+
+    class Broken:
+        def transfer(self, **_):
+            raise RuntimeError("resposta do banco veio quebrada")
+
+    monkeypatch.setattr(payouts, "get_provider", lambda: Broken())
+    headers = {**auth(owner), "Idempotency-Key": "saque-2"}
+    first = client.post("/me/withdrawals", json={"amount_cents": 1000}, headers=headers)
+    again = client.post("/me/withdrawals", json={"amount_cents": 1000}, headers=headers)
+    assert first.status_code == 500
+    assert again.status_code == 500
+    assert again.headers.get("Idempotent-Replayed") == "true"
+    assert "Confira" in again.json()["detail"]
+    assert _count(db_sessionmaker, Payout) == 1
+
+
 def test_key_too_long_is_refused(client, owner, admin, customer):
     eq = approved_equipment(client, owner, admin, units=3)
     r = _book(client, customer, eq["id"], key="x" * 81)

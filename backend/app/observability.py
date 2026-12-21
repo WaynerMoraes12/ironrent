@@ -48,8 +48,8 @@ class JsonFormatter(logging.Formatter):
             parsed = json.loads(msg) if msg.startswith("{") else None
         except ValueError:
             parsed = None
-        if isinstance(parsed, dict):
-            out.update(parsed)
+        if isinstance(parsed, dict):  # campos do evento, sem trocar nível, origem nem id
+            out.update({k: v for k, v in parsed.items() if k not in out})
         else:
             out["msg"] = msg
         if record.exc_info:

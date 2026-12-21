@@ -21,6 +21,7 @@ Postgres de verdade.
 - A chave é reservada com `INSERT` + `UNIQUE` antes de executar, então vale também entre instâncias.
 - Prova: [`test_pay_twice_with_same_key_charges_once`](../backend/tests/test_idempotency.py) e [`test_double_tap_with_the_same_idempotency_key_books_once`](../backend/tests/test_races.py) (6 toques simultâneos, 1 reserva).
 - A mesma chave com outro corpo é recusada: [`test_same_key_with_other_body_is_refused`](../backend/tests/test_idempotency.py).
+- Se o pedido já gravou algo e depois quebrou (o saque ficou registrado e o envio do PIX deu erro), a chave guarda o erro: repetir não cria um segundo saque, e a resposta pede para conferir o extrato. Prova: [`test_withdrawal_that_breaks_after_saving_is_not_repeated`](../backend/tests/test_idempotency.py).
 
 **O locador pede o saque cinco vezes seguidas.**
 - Uma trava consultiva do Postgres (`pg_advisory_xact_lock`) por usuário serializa as operações de saldo.

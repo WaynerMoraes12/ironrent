@@ -90,3 +90,26 @@ def test_not_ready_when_the_database_is_down(client):
     assert r.status_code == 503
     assert r.json()["database"] == "erro"
     assert client.get("/health").status_code == 200  # vivo, mas não pronto
+
+
+def test_error_500_reaches_the_browser_with_cors(client):
+    """O site (outro domínio) precisa ler o código do suporte; sem CORS o navegador esconde a resposta."""
+    def boom():
+        raise RuntimeError("falha inesperada")
+
+    client.app.add_api_route("/boom-cors", boom)
+    r = client.get("/boom-cors", headers={"Origin": "https://ironrent.example"})
+    assert r.status_code == 500
+    assert r.headers.get("access-control-allow-origin") in ("*", "https://ironrent.example")
+    assert r.json()["request_id"] == r.headers["X-Request-ID"]
+
+
+def test_log_message_cannot_overwrite_the_fixed_fields():
+    from app.observability import JsonFormatter
+
+    record = logging.LogRecord("app.x", logging.INFO, __file__, 1, '{"level": "debug", "request_id": "falso", "units": 2}', None, None)
+    record.request_id = "verdadeiro"
+    out = json.loads(JsonFormatter().format(record))
+    assert out["level"] == "info"
+    assert out["request_id"] == "verdadeiro"
+    assert out["units"] == 2

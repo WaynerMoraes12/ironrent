@@ -8,7 +8,10 @@ Regras (as mesmas do Stripe):
 - a chave vale por usuário, por 24 h;
 - a mesma chave com outro corpo ou outra rota é recusada (422);
 - enquanto o primeiro pedido roda, um igual recebe 409;
-- pedido que falhou (erro 4xx/5xx) não guarda resposta: a chave pode ser usada de novo.
+- pedido recusado (4xx) ou que quebrou sem gravar nada não guarda resposta: a chave pode ser
+  usada de novo;
+- pedido que gravou algo e depois quebrou (o saque ficou registrado, o PIX deu erro) guarda o
+  erro: repetir não executa de novo, e a resposta pede para conferir antes de tentar outra vez.
 
 A chave é reservada (INSERT com UNIQUE) antes de executar, então dois pedidos iguais em paralelo
 não executam os dois, nem entre instâncias da API.
@@ -26,7 +29,7 @@ from fastapi import HTTPException, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -36,6 +39,8 @@ from .models import IdempotencyKey, User
 TTL = timedelta(hours=24)
 MAX_LEN = 80
 REPLAYED = "Idempotent-Replayed"
+STALE = timedelta(minutes=2)  # chave sem resposta há mais que isso: o processo caiu no meio
+UNKNOWN = "Não deu para confirmar se o pedido terminou. Confira o extrato e suas locações antes de tentar de novo."
 
 
 def fingerprint(scope: str, payload: object) -> str:
@@ -72,32 +77,56 @@ def run(
         db.commit()
     except IntegrityError:
         db.rollback()
-        return _replay(db, user_id, key, scope, digest)
+        return _replay(db, user_id, key, scope, digest, now)
     claim_id = claim.id
 
+    wrote = False
+
+    def _wrote(_session) -> None:
+        nonlocal wrote
+        wrote = True
+
+    event.listen(db, "after_commit", _wrote)
     try:
-        result = action()
-    except BaseException:
+        body = jsonable_encoder(action())
+    except BaseException as exc:
         db.rollback()
-        db.execute(delete(IdempotencyKey).where(IdempotencyKey.id == claim_id))
-        db.commit()
+        refused = isinstance(exc, HTTPException) and exc.status_code < 500
+        if refused or not wrote:  # recusa de regra, ou nada gravado: a chave volta a ficar livre
+            db.execute(delete(IdempotencyKey).where(IdempotencyKey.id == claim_id))
+            db.commit()
+            raise
+        # Algo já foi gravado: repetir o pedido poderia sacar ou cobrar de novo. Guarda o erro.
+        if isinstance(exc, HTTPException):
+            status_code, body = exc.status_code, {"detail": exc.detail}
+        else:
+            status_code, body = status.HTTP_500_INTERNAL_SERVER_ERROR, {"detail": UNKNOWN}
+        _store(db, claim_id, status_code, body)
         raise
-    body = jsonable_encoder(result)
+    finally:
+        event.remove(db, "after_commit", _wrote)
+    _store(db, claim_id, status_code, body)
+    return JSONResponse(body, status_code=status_code)
+
+
+def _store(db: Session, claim_id: int, status_code: int, body: object) -> None:
     db.execute(
         update(IdempotencyKey).where(IdempotencyKey.id == claim_id)
         .values(response_status=status_code, response_body=json.dumps(body))
     )
     db.commit()
-    return JSONResponse(body, status_code=status_code)
 
 
-def _replay(db: Session, user_id: int, key: str, scope: str, digest: str) -> JSONResponse:
+def _replay(db: Session, user_id: int, key: str, scope: str, digest: str, now: datetime) -> JSONResponse:
     row = db.scalar(select(IdempotencyKey).where(IdempotencyKey.user_id == user_id, IdempotencyKey.key == key))
     if row is None:  # apagada entre o INSERT e a leitura (o primeiro pedido falhou): tente de novo
         raise HTTPException(status.HTTP_409_CONFLICT, "Pedido anterior com esta chave falhou. Tente de novo.")
     if row.scope != scope or row.request_hash != digest:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Esta Idempotency-Key já foi usada em outro pedido.")
     if row.response_status is None:
+        stale = db.scalar(select(func.count()).where(IdempotencyKey.id == row.id, IdempotencyKey.created_at <= now - STALE))
+        if stale:
+            raise HTTPException(status.HTTP_409_CONFLICT, UNKNOWN)
         raise HTTPException(status.HTTP_409_CONFLICT, "Ainda estamos processando o pedido igual a este. Aguarde alguns segundos.")
     return JSONResponse(json.loads(row.response_body or "null"), status_code=row.response_status, headers={REPLAYED: "true"})
 

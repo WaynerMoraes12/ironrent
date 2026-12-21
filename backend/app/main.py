@@ -38,7 +38,8 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
 
     observability.configure_logging()
     app = FastAPI(title="IronRent API", version="0.1.0", lifespan=lifespan)
-    app.add_middleware(
+    app.add_middleware(observability.RequestContextMiddleware)  # mede e marca tudo
+    app.add_middleware(  # por fora do anterior: até o 500 com o código do suporte leva CORS
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["*"],
@@ -53,7 +54,6 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
             )
         raise exc
 
-    app.add_middleware(observability.RequestContextMiddleware)  # o mais externo: mede e marca tudo
     for r in (
         health.router, auth.router, account.router, leads.router, meta.router, search.router, equipments.router, bookings.router, messages.router, reviews.router, admin.router,
         private_media.router, webhooks.router, tasks.router,
