@@ -26,7 +26,7 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 
 **[Casos reais que o backend resolve →](docs/casos-reais.md)** Cada situação da vida real, como o gateway repetindo aviso, o locador sumindo com o dinheiro ou a foto com o GPS de casa, aparece lá com o que o sistema faz e o teste que prova.
 
-![Busca: máquinas ordenadas pela distância de Jundiaí, com a foto tratada da escolhida ao lado](docs/img/busca.png)
+![Busca com máquina, obra e datas: só aparecem as máquinas livres no período, já com o total, ordenadas pela distância de Campinas](docs/img/busca.png)
 
 | Fotos com fundo branco, sem retoque | Painel do locador | No celular |
 |---|---|---|
