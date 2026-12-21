@@ -389,8 +389,8 @@ def test_failed_photo_save_leaves_no_orphan_files(client, owner, use_segmenter, 
         return real_write(data, ext)
 
     monkeypatch.setattr(equipments, "write_media", failing_second)
-    with pytest.raises(OSError):
-        send(client, owner, eq["id"])
+    r = send(client, owner, eq["id"])
+    assert r.status_code == 500 and r.json()["request_id"] == r.headers["X-Request-ID"]
     assert not any(settings.media_dir.iterdir())
 
 
