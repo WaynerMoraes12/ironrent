@@ -17,6 +17,7 @@ não executam os dois, nem entre instâncias da API.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -29,6 +30,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .config import settings
 from .models import IdempotencyKey, User
 
 TTL = timedelta(hours=24)
@@ -37,10 +39,15 @@ REPLAYED = "Idempotent-Replayed"
 
 
 def fingerprint(scope: str, payload: object) -> str:
+    """HMAC do pedido com o segredo do servidor.
+
+    O corpo do pagamento pode trazer número de cartão; um SHA-256 simples dele seria revertido por
+    força bruta (há poucos números de cartão válidos). Com a chave, o banco sozinho não revela nada.
+    """
     if isinstance(payload, BaseModel):
         payload = payload.model_dump(mode="json")
     raw = json.dumps([scope, jsonable_encoder(payload)], sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(raw.encode()).hexdigest()
+    return hmac.new(settings.secret_key.encode(), raw.encode(), hashlib.sha256).hexdigest()
 
 
 def run(

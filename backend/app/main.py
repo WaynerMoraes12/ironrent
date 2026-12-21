@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import OperationalError
 
-from . import migrate
+from . import migrate, observability
 from .services import segment
 from .services.media import move_legacy_documents
 from .api import account, admin, auth, bookings, equipments, health, leads, messages, meta, private_media, reviews, search, tasks, webhooks
@@ -36,6 +36,7 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
             segment.warm_up()  # a primeira foto não espera o modelo carregar
         yield
 
+    observability.configure_logging()
     app = FastAPI(title="IronRent API", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
@@ -52,6 +53,7 @@ def create_app(create_tables: bool = True, warm_up_models: bool = True) -> FastA
             )
         raise exc
 
+    app.add_middleware(observability.RequestContextMiddleware)  # o mais externo: mede e marca tudo
     for r in (
         health.router, auth.router, account.router, leads.router, meta.router, search.router, equipments.router, bookings.router, messages.router, reviews.router, admin.router,
         private_media.router, webhooks.router, tasks.router,

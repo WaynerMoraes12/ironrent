@@ -135,3 +135,21 @@ def test_tick_sweeps_expired_keys(client, db_sessionmaker, owner, admin, custome
     assert r.status_code == 200, r.text
     assert r.json()["swept_idempotency_keys"] == 1
     assert _count(db_sessionmaker, IdempotencyKey) == 0
+
+
+def test_fingerprint_is_keyed_so_a_card_number_cannot_be_brute_forced(monkeypatch):
+    """O corpo do pagamento pode ter número de cartão: sem segredo, um SHA-256 dele seria reversível."""
+    import hashlib
+    import json
+
+    from app import idempotency
+    from app.config import settings
+
+    payload = {"method": "CARTAO", "card_number": "4111111111111111"}
+    plain = hashlib.sha256(json.dumps(["POST /bookings/1/pay", payload], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    monkeypatch.setattr(settings, "secret_key", "a" * 40)
+    one = idempotency.fingerprint("POST /bookings/1/pay", payload)
+    monkeypatch.setattr(settings, "secret_key", "b" * 40)
+    other = idempotency.fingerprint("POST /bookings/1/pay", payload)
+    assert one != plain
+    assert one != other
