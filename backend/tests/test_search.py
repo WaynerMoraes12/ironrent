@@ -127,3 +127,26 @@ def test_categories_list_counts_only_listed_machines(client, owner, admin):
     r = client.get("/categories")
     assert r.status_code == 200
     assert r.json() == [{"name": "Retroescavadeira", "count": 2}, {"name": "Rolo compactador", "count": 1}]
+
+
+def test_price_order_without_location_is_decided_in_the_database(client, owner, admin, monkeypatch):
+    from app.api import search as search_api
+
+    approved_equipment(client, owner, admin, name="Retro cara", daily_rate_cents=250_000)
+    cheap = approved_equipment(client, owner, admin, name="Retro barata", daily_rate_cents=80_000)  # id maior
+    monkeypatch.setattr(search_api, "MAX_CANDIDATES", 1)  # só um candidato: tem de ser o mais barato
+    assert [r["id"] for r in search(client, sort="preco")] == [cheap["id"]]
+
+
+def test_rating_order_without_location_is_decided_in_the_database(client, db_sessionmaker, owner, admin, monkeypatch):
+    from app import models
+    from app.api import search as search_api
+
+    approved_equipment(client, owner, admin, name="Sem nota")
+    best = approved_equipment(client, owner, admin, name="Nota alta")
+    with db_sessionmaker() as s:
+        e = s.get(models.Equipment, best["id"])
+        e.rating_sum, e.rating_count = 5, 1
+        s.commit()
+    monkeypatch.setattr(search_api, "MAX_CANDIDATES", 1)
+    assert [r["id"] for r in search(client, sort="avaliacao")] == [best["id"]]

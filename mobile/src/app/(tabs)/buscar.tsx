@@ -59,18 +59,23 @@ export default function SearchScreen() {
       .catch(() => setCategories([]));
   }, []);
 
+  // Só a busca mais recente mostra resultado: uma resposta lenta de um filtro anterior é descartada.
+  const lastSearch = useRef(0);
+
   async function search(nextPlace: Place = place, text = q, f: Filters = filters) {
+    const mine = ++lastSearch.current;
     setLoading(true);
     setError(null);
     try {
       const res = await api.search(query(text, nextPlace, f));
+      if (mine !== lastSearch.current) return;
       setResults(res);
       setSearched(text);
       setSelected(wide && res.length ? res[0].id : null);
     } catch (e) {
-      setError((e as Error).message);
+      if (mine === lastSearch.current) setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (mine === lastSearch.current) setLoading(false);
     }
   }
 

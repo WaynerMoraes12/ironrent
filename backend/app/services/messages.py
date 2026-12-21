@@ -3,7 +3,6 @@ para o negócio não ser fechado por fora (sem a proteção do pagamento retido 
 
 from __future__ import annotations
 
-import re
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
@@ -13,25 +12,12 @@ from sqlalchemy.orm import Session
 from .. import mail
 from ..models import Booking, BookingMessage, Equipment, User
 from ..timeutil import today_br
+from .contacts import HIDDEN, mask_contacts  # noqa: F401 - HIDDEN reexportado
 from .reviews import public_name
 
 # Pago (ou depois): os dois lados podem trocar contato.
 PAID = ("PAGA", "EM_ANDAMENTO", "DEVOLVIDA", "EM_DISPUTA", "CONCLUIDA")
 CLOSE_AFTER_DAYS = 30
-HIDDEN = "[contato liberado depois do pagamento]"
-
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_LINK = re.compile(r"(?:https?://)?(?:wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com)/\S*", re.IGNORECASE)
-# Corrida de dígitos com separadores de telefone (espaço, ponto, hífen, parênteses, +). Barra e vírgula
-# quebram a corrida, então datas (10/03/2027) e preços (1.000,00) não entram.
-_DIGITS = re.compile(r"\+?\(?\d[\d \t().-]{6,}\d")
-
-
-def mask_contacts(text: str) -> tuple[str, bool]:
-    out = _LINK.sub(HIDDEN, text)
-    out = _EMAIL.sub(HIDDEN, out)
-    out = _DIGITS.sub(lambda m: HIDDEN if sum(c.isdigit() for c in m.group()) >= 8 else m.group(), out)
-    return out, out != text
 
 
 def contacts_open(b: Booking) -> bool:

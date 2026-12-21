@@ -407,6 +407,7 @@ class ReviewOut(BaseModel):
     author_name: str  # primeiro nome e inicial do sobrenome
     owner_reply: str | None
     owner_reply_at: datetime | None
+    hidden: bool = False  # escondida pela moderação: só as partes ainda a veem, na locação
     created_at: datetime
 
 

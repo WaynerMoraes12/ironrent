@@ -158,5 +158,5 @@ def review_out(r: Review) -> ReviewOut:
     return ReviewOut(
         id=r.id, booking_id=r.booking_id, equipment_id=r.equipment_id, equipment_name=r.equipment.name,
         rating=r.rating, comment=r.comment, author_name=public_name(r.author.name),
-        owner_reply=r.owner_reply, owner_reply_at=r.owner_reply_at, created_at=r.created_at,
+        owner_reply=r.owner_reply, owner_reply_at=r.owner_reply_at, hidden=r.hidden_at is not None, created_at=r.created_at,
     )

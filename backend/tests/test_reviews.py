@@ -144,3 +144,32 @@ def test_search_results_carry_the_rating(client, clock, owner, customer, eq):
     review(client, customer, b["id"], rating=5)
     res = client.get("/search", params={"q": eq["name"]}).json()
     assert res[0]["rating_avg"] == 5.0 and res[0]["rating_count"] == 1
+
+
+def test_public_review_text_never_carries_a_contact(client, clock, owner, customer, eq):
+    b = returned(client, clock, owner, customer, eq)
+    rid = review(client, customer, b["id"], comment="Ótimo! Para alugar direto: (11) 98765-4321").json()["id"]
+    reply = client.post(f"/reviews/{rid}/reply", json={"text": "Me chama: locadora@terra.com.br"}, headers=auth(owner)).json()
+    shown = client.get(f"/equipments/{eq['id']}/reviews").json()[0]
+    assert "98765" not in shown["comment"] and "@" not in reply["owner_reply"]
+
+
+def test_profile_counts_only_listings_still_on_the_air(client, clock, owner, customer, admin, eq):
+    b = returned(client, clock, owner, customer, eq)
+    review(client, customer, b["id"], rating=1)
+    other = approved_equipment(client, owner, admin, name="Outra máquina no ar")
+    r = client.post(f"/admin/equipments/{eq['id']}/reject", json={"reason": "Documento vencido"}, headers=auth(admin))
+    assert r.status_code == 200, r.text
+    p = client.get(f"/owners/{owner['_id']}").json()
+    assert [e["id"] for e in p["equipments"]] == [other["id"]]
+    assert p["reviews"] == [] and p["rating_count"] == 0 and p["rating_avg"] is None
+
+
+def test_hidden_review_is_flagged_for_the_parties_and_cannot_be_answered(client, clock, owner, customer, admin, eq):
+    b = returned(client, clock, owner, customer, eq)
+    rid = review(client, customer, b["id"], rating=1).json()["id"]
+    client.post(f"/admin/reviews/{rid}/hide", json={"reason": "Ofensiva"}, headers=auth(admin))
+    mine = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["review"]
+    assert mine["hidden"] is True
+    r = client.post(f"/reviews/{rid}/reply", json={"text": "Resposta"}, headers=auth(owner))
+    assert r.status_code == 409

@@ -22,3 +22,14 @@ test('aviso de mensagens novas', () => {
   assert.equal(unreadLabel(3), '3 mensagens novas');
   assert.equal(unreadLabel(0), null);
 });
+
+test('a conversa fecha como no servidor: expirada, ou 30 dias depois do fim', async () => {
+  const { threadClosed } = await import('./messages.ts');
+  const b = (status, end_date, returned_date = null) => ({ status, end_date, returned_date });
+  assert.equal(threadClosed(b('EXPIRADA', '2027-03-12'), '2027-03-01'), true);
+  assert.equal(threadClosed(b('CONCLUIDA', '2027-03-12'), '2027-04-11'), false);
+  assert.equal(threadClosed(b('CONCLUIDA', '2027-03-12'), '2027-04-12'), true);
+  assert.equal(threadClosed(b('CONCLUIDA', '2027-03-12', '2027-03-14'), '2027-04-12'), false); // devolveu depois
+  assert.equal(threadClosed(b('CANCELADA', '2027-03-12'), '2027-05-01'), true);
+  assert.equal(threadClosed(b('EM_DISPUTA', '2027-03-12'), '2027-09-01'), false);
+});

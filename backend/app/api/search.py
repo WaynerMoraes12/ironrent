@@ -62,6 +62,11 @@ def search(
         k = math.cos(math.radians(lat))
         dlat, dlon = Equipment.lat - lat, (Equipment.lon - lon) * k
         stmt = stmt.order_by(dlat * dlat + dlon * dlon, Equipment.id)
+    elif sort == "preco":  # sem localização, o teto de candidatos corta pela ordem pedida
+        stmt = stmt.order_by(Equipment.daily_rate_cents, Equipment.id)
+    elif sort == "avaliacao":
+        avg = Equipment.rating_sum * 1.0 / func.nullif(Equipment.rating_count, 0)
+        stmt = stmt.order_by(func.coalesce(avg, 0).desc(), Equipment.rating_count.desc(), Equipment.id)
     else:
         stmt = stmt.order_by(Equipment.id)
     candidates = list(db.scalars(stmt.limit(MAX_CANDIDATES)))

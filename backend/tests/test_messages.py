@@ -113,3 +113,44 @@ def test_paid_booking_shows_both_phones(client, owner, customer, eq):
     assert pre["owner_phone"] is None
     b = paid_booking(client, customer, eq["id"], start="2027-03-20", end="2027-03-21")
     assert b["owner_phone"] == "+5511987654321"
+
+
+# --- o que é e o que não é contato ---
+import pytest  # noqa: E402
+
+from app.services.messages import mask_contacts  # noqa: E402
+
+
+@pytest.mark.parametrize("text", [
+    "Entrega 2027-03-10 às 7h",
+    "Retiro 10-03-2027 ou 10.03.2027",
+    "CEP 13010-050, ou 13.010-050",
+    "Seguro de R$ 15.000.000,00 e caução de 15.000.000",
+    "Unidades 1, 2, 3, 4, 5, 6, 7 e 8",
+    "Rua das Pedras, 120, sala 4, bloco 2",
+    "Placa ABC1D23, chassi 9BWZZZ377VT004251",
+])
+def test_ordinary_numbers_are_kept(text):
+    assert mask_contacts(text) == (text, False)
+
+
+@pytest.mark.parametrize("text", [
+    "(11) 98765-4321",
+    "11 9 8765 4321",
+    "+55 11 98765-4321",
+    "11/98765/4321",
+    "11,98765,4321",
+    "11_98765_4321",
+    "liga 98765-4321",
+    "11.98765.4321",
+    "1 1 9 8 7 6 5 4 3 2 1",
+    "joao@gmail.com",
+    "joao @ gmail . com",
+    "joao (at) gmail ponto com",
+    "joao arroba gmail.com",
+    "https://wa.me/5511987654321",
+])
+def test_contact_attempts_are_hidden(text):
+    masked, changed = mask_contacts(text)
+    assert changed, masked
+    assert "987" not in masked and "gmail" not in masked

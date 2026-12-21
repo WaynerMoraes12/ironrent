@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import mail
+from .contacts import mask_contacts
 from ..models import Booking, Equipment, Review, User
 
 REVIEW_DAYS = 60
@@ -42,7 +43,7 @@ def create(db: Session, b: Booking, user: User, rating: int, comment: str, now: 
     eq = b.equipment
     review = Review(
         booking_id=b.id, equipment_id=eq.id, owner_id=eq.owner_id, author_id=user.id,
-        rating=rating, comment=comment.strip(), created_at=now,
+        rating=rating, comment=mask_contacts(comment.strip())[0], created_at=now,
     )
     db.add(review)
     try:
@@ -68,9 +69,11 @@ def create(db: Session, b: Booking, user: User, rating: int, comment: str, now: 
 def reply(db: Session, review: Review, user: User, text: str, now: datetime) -> Review:
     if review.owner_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Só o locador responde a avaliação.")
+    if review.hidden_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta avaliação foi escondida pela moderação.")
     done = db.execute(
-        update(Review).where(Review.id == review.id, Review.owner_reply.is_(None))
-        .values(owner_reply=text.strip(), owner_reply_at=now)
+        update(Review).where(Review.id == review.id, Review.owner_reply.is_(None), Review.hidden_at.is_(None))
+        .values(owner_reply=mask_contacts(text.strip())[0], owner_reply_at=now)
     ).rowcount
     if not done:
         db.rollback()
@@ -98,13 +101,17 @@ def hide(db: Session, review: Review, reason: str, now: datetime) -> Review:
 
 
 def visible(db: Session, *where, limit: int = 50) -> list[Review]:
-    stmt = select(Review).where(Review.hidden_at.is_(None), *where).order_by(Review.created_at.desc(), Review.id.desc())
+    """Avaliações publicadas de anúncios no ar (anúncio reprovado ou retirado leva as avaliações junto)."""
+    stmt = select(Review).join(Equipment, Equipment.id == Review.equipment_id).where(
+        Review.hidden_at.is_(None), Equipment.status == "APROVADO", *where
+    ).order_by(Review.created_at.desc(), Review.id.desc())
     return list(db.scalars(stmt.limit(limit)))
 
 
 def owner_rating(db: Session, owner_id: int) -> tuple[float | None, int]:
     total, count = db.execute(
         select(func.coalesce(func.sum(Review.rating), 0), func.count(Review.id))
-        .where(Review.owner_id == owner_id, Review.hidden_at.is_(None))
+        .join(Equipment, Equipment.id == Review.equipment_id)
+        .where(Review.owner_id == owner_id, Review.hidden_at.is_(None), Equipment.status == "APROVADO")
     ).one()
     return (round(total / count, 1) if count else None), count

@@ -270,6 +270,8 @@ export interface Review {
   author_name: string;
   owner_reply: string | null;
   owner_reply_at: string | null;
+  /** escondida pela moderação: só as partes ainda a veem, na locação */
+  hidden: boolean;
   created_at: string;
 }
 

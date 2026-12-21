@@ -20,3 +20,18 @@ export function messageTime(iso: string, now: Date = new Date()): string {
 }
 
 export const unreadLabel = (n: number) => (n > 0 ? `${n} ${n === 1 ? 'mensagem nova' : 'mensagens novas'}` : null);
+
+const CLOSE_AFTER_DAYS = 30;
+
+/** Mesma regra do servidor: expirada fecha já; cancelada ou concluída, 30 dias depois do último dia. */
+export function threadClosed(
+  b: { status: string; end_date: string; returned_date: string | null },
+  todayISO: string,
+): boolean {
+  if (b.status === 'EXPIRADA') return true;
+  if (b.status !== 'CANCELADA' && b.status !== 'CONCLUIDA') return false;
+  const last = b.returned_date && b.returned_date > b.end_date ? b.returned_date : b.end_date;
+  const limit = new Date(`${last}T00:00:00Z`);
+  limit.setUTCDate(limit.getUTCDate() + CLOSE_AFTER_DAYS);
+  return todayISO > limit.toISOString().slice(0, 10);
+}

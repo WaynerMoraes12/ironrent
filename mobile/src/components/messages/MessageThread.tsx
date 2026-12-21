@@ -5,7 +5,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { api } from '@/api/client';
 import type { Booking, Message } from '@/api/types';
 import { Button, Card, ErrorText, Field, T } from '@/components/ui';
-import { messageTime } from '@/lib/messages';
+import { today } from '@/lib/format';
+import { messageTime, threadClosed } from '@/lib/messages';
 import { colors, fonts, radius, space } from '@/theme';
 
 const POLL_MS = 15_000;
@@ -18,11 +19,16 @@ export function MessageThread({ booking: b, viewer }: { booking: Booking; viewer
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
+  const sending = useRef(false);
 
   const load = useCallback(() => {
     api
       .messages(b.id)
-      .then((m) => alive.current && setItems(m))
+      .then((m) => {
+        if (!alive.current || sending.current) return; // leitura antiga não apaga a mensagem que acabou de sair
+        setItems(m);
+        setError(null);
+      })
       .catch((e) => alive.current && setError((e as Error).message));
   }, [b.id]);
 
@@ -41,6 +47,7 @@ export function MessageThread({ booking: b, viewer }: { booking: Booking; viewer
   async function send() {
     setBusy(true);
     setError(null);
+    sending.current = true;
     try {
       const m = await api.sendMessage(b.id, text.trim());
       setItems((prev) => [...(prev ?? []), m]);
@@ -48,12 +55,13 @@ export function MessageThread({ booking: b, viewer }: { booking: Booking; viewer
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
 
   const other = viewer === 'owner' ? 'o cliente' : 'o locador';
-  const closed = b.status === 'EXPIRADA';
+  const closed = threadClosed(b, today());
   const paid = PAID.includes(b.status);
   return (
     <Card title={viewer === 'admin' ? 'Conversa entre as partes' : `Conversa com ${other}`}>
@@ -82,6 +90,7 @@ export function MessageThread({ booking: b, viewer }: { booking: Booking; viewer
                 : 'Nenhuma mensagem nesta locação.'}
           </T>
         )}
+        {closed && viewer !== 'admin' ? <T v="tiny">Esta conversa foi encerrada; as mensagens continuam aqui para consulta.</T> : null}
         {viewer === 'admin' || closed ? null : (
           <>
             {!paid ? (

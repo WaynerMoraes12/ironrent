@@ -28,3 +28,9 @@ test('o cliente avalia só dentro do prazo e uma vez', () => {
   assert.equal(canReview({ ...base, review_until: null }, now), false);
   assert.equal(canReview(base, new Date('2027-05-12T00:00:00Z')), false);
 });
+
+test('prazo da avaliação no dia de Brasília, não no do UTC', async () => {
+  const { reviewDeadline } = await import('./reviews.ts');
+  assert.equal(reviewDeadline('2027-05-12T01:30:00Z'), '11 mai'); // 22:30 do dia 11 em Brasília
+  assert.equal(reviewDeadline('2027-05-11T20:00:00Z'), '11 mai');
+});

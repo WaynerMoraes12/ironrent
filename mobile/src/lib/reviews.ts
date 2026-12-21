@@ -22,3 +22,11 @@ export function canReview(b: { review: unknown; review_until: string | null }, n
 }
 
 export const RATING_WORDS = ['', 'Muito ruim', 'Ruim', 'Regular', 'Boa', 'Excelente'] as const;
+
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+/** "11 mai": o último dia para avaliar, no calendário de Brasília (UTC-3). */
+export function reviewDeadline(iso: string): string {
+  const t = new Date(new Date(iso).getTime() - 3 * 3600 * 1000);
+  return `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]}`;
+}
