@@ -22,7 +22,7 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 - **Extrato em partidas dobradas, com conciliação automática.** A cada execução da tarefa periódica, o sistema confere se o dinheiro de cada locação fecha e se ninguém sacou mais do que recebeu.
 - **Motor C++ com fallback em Python** de mesma API e mesmo resultado. É cerca de 20× mais rápido na busca por proximidade e 6× na foto com fundo branco ([benchmark](docs/benchmark.md)).
 - **Produção:** `X-Request-ID` em toda resposta e log JSON, erro 500 com código para o suporte, `/health/ready` que confere o banco, limite de requisições no banco e migrações Alembic.
-- **Mais de 470 testes de API** e testes nativos do motor (CTest). O CI roda tudo com o motor C++, com o fallback Python e contra Postgres.
+- **Mais de 500 testes de API** e testes nativos do motor (CTest). O CI roda tudo com o motor C++, com o fallback Python e contra Postgres.
 
 **[Casos reais que o backend resolve →](docs/casos-reais.md)** Cada situação da vida real, como o gateway repetindo aviso, o locador sumindo com o dinheiro ou a foto com o GPS de casa, aparece lá com o que o sistema faz e o teste que prova.
 
@@ -51,7 +51,7 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 - Pagamento pelo Asaas (Pix ou cartão) ou simulado no ambiente local. Cobranças extras (diárias a mais, dano) por link. Cancelamento. Laudo de dano: aceitar ou contestar.
 - Contestação de cobranças que o locador lança sozinho (não comparecimento, diárias extras): 72 h para contestar, e o locador só recebe depois do prazo ou da decisão.
 - Devolução antecipada devolve as diárias não usadas; se o locador cancelar uma locação paga, o cliente recebe tudo de volta mais uma multa.
-- Conversa com o locador dentro de cada locação, com aviso por e-mail e contador de mensagens novas. Antes do pagamento, telefone, e-mail e link de WhatsApp ficam escondidos; depois, o telefone de cada lado aparece na locação.
+- Conversa com o locador dentro de cada locação, com aviso por e-mail e contador de mensagens novas. Antes do pagamento, telefone, e-mail, @ de rede social e links de contato ficam escondidos, inclusive por extenso ou divididos em duas mensagens; depois, o telefone de cada lado aparece na locação.
 - Avaliação de 1 a 5 estrelas, com comentário, até 60 dias depois da devolução (uma por locação). A nota aparece na busca, no anúncio e na página pública do locador.
 
 **Locador**
@@ -61,12 +61,12 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 - Períodos de disponibilidade, painel de saldo (a receber e liberado) e locações recebidas.
 - Retirada, não comparecimento e devolução (em qualquer data entre a retirada e hoje) com laudo de dano por unidade (percentual e foto).
 - Fotos do anúncio com tratamento honesto (abaixo).
-- Página pública com as máquinas, as cidades, as locações concluídas e as avaliações; o locador responde cada avaliação uma vez.
+- Página pública com as máquinas, as cidades, as locações concluídas e as avaliações; o locador responde cada avaliação uma vez e pode denunciar a que for ofensiva ou de outra locação.
 
 **Moderação**
 - Fila de anúncios: confere o vídeo com o código, aprova ou reprova com motivo.
 - Fotos novas de anúncios já aprovados: só vão ao ar depois de aprovadas.
-- Avaliação abusiva pode ser escondida com motivo; a média do anúncio é recalculada.
+- Avaliações: fila de denúncias dos locadores, as mais recentes e as escondidas. A moderação mantém, esconde com motivo (a média é recalculada) ou mostra de novo.
 - Disputas de dano e contestações de cobrança. Quem participa da locação não decide a disputa dela.
 
 ### Fotos com fundo branco, sem mentir sobre a máquina
