@@ -106,6 +106,7 @@ Postgres de verdade.
 - Antes do pagamento, telefone, e-mail, @ de rede social e links de WhatsApp, Instagram e Telegram somem das mensagens.
 - Os dribles comuns também: "arroba" e "ponto", número com barras ou pontos, número por extenso ("onze nove oito..."), misturado ("11 nove oito 7 6...") e o número dividido em duas mensagens seguidas.
 - Horário, quantidade, data, CEP e valor continuam aparecendo ("duas e meia", "três unidades", "R$ 850").
+- CPF e CNPJ também esperam o pagamento: não são contato, mas são dado pessoal, e um telefone cabe num CNPJ com dígito verificador válido.
 - Prova: [`test_messages.py`](../backend/tests/test_messages.py), incluindo [`test_phone_split_across_two_messages_is_hidden`](../backend/tests/test_messages.py).
 - Continua sendo um freio, não uma barreira: quem quer muito sair do site acha um jeito. O objetivo é tirar os atalhos fáceis.
 

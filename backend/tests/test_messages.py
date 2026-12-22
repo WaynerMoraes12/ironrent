@@ -138,8 +138,6 @@ from app.services.messages import mask_contacts  # noqa: E402
     "De 10/03/2027 - 12/03/2027",
     "Entrega 10/03/2027 14h",
     "Av Brasil 1500 01310-100",
-    "CNPJ 11.222.333/0001-81 para a nota",
-    "CPF 529.982.247-25",
 ])
 def test_ordinary_numbers_are_kept(text):
     assert mask_contacts(text) == (text, False)
@@ -175,11 +173,21 @@ def test_ordinary_numbers_are_kept(text):
     "11 -- 98765 -- 4321",
     "CPF 119.876.543-21",
     "98765-4321 01310-100",
+    "1/1 9/8 7/6 5/4 3/2 1",
+    "11/3 12/7 9876",
+    "CNPJ 11.987.654/3210-54",
 ])
 def test_contact_attempts_are_hidden(text):
     masked, changed = mask_contacts(text)
     assert changed, masked
     assert "987" not in masked and "gmail" not in masked
+
+
+def test_documents_wait_for_payment_too():
+    """CPF e CNPJ não são contato, mas são dado pessoal, e um telefone cabe num CNPJ válido."""
+    for text in ("CNPJ 11.222.333/0001-81 para a nota", "CPF 529.982.247-25"):
+        masked, changed = mask_contacts(text)
+        assert changed and "333" not in masked and "982" not in masked, masked
 
 
 def test_text_with_control_characters_does_not_break_masking():
@@ -204,6 +212,13 @@ def test_numbers_in_a_row_that_are_not_a_phone_stay(client, owner, customer, eq)
     send(client, customer, bid, "Entrega dia 10/03/2027")
     r = send(client, customer, bid, "Obra 4512 do condomínio").json()
     assert "4512" in r["body"]
+
+
+def test_split_phone_with_words_around_is_hidden(client, owner, customer, eq):
+    bid = book(client, customer, eq["id"]).json()["id"]
+    send(client, customer, bid, "Meu zap é 11 98765, ok?")
+    r = send(client, customer, bid, "o resto: 4321").json()
+    assert "4321" not in r["body"] and r["masked"] is True
 
 
 def test_split_check_leaves_addresses_years_and_hour_meters(client, owner, customer, eq):
