@@ -5,24 +5,34 @@ import { api } from '@/api/client';
 import type { Booking } from '@/api/types';
 import { Button, ErrorText, Field, Notice, Row, T } from '@/components/ui';
 import { addDays, dateRange, money, parseBR, toBR } from '@/lib/format';
+import { formatHours, parseHours } from '@/lib/rentalRules';
 import { colors, fonts, radius, space } from '@/theme';
 
-/** O cliente contestou uma cobrança que o locador lançou sozinho: não comparecimento ou diárias extras. */
+/** O cliente contestou uma cobrança que o locador lançou sozinho: não comparecimento, diárias extras ou horas além da franquia. */
 export function ChargeContestCard({ b, onDone }: { b: Booking; onDone: (message: string) => void }) {
   const noShow = b.cancelled_by === 'NO_SHOW';
-  const [returned, setReturned] = useState(toBR(b.end_date));
+  const showDate = !noShow && b.extra_days > 0;
+  const showMeter = !noShow && b.extra_hours > 0 && b.meter_end !== null;
+  const [returned, setReturned] = useState(showDate ? toBR(b.end_date) : '');
+  const [meter, setMeter] = useState('');
   const [busy, setBusy] = useState<'manter' | 'reverter' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const returnedIso = parseBR(returned);
   const lastValid = b.returned_date ? addDays(b.returned_date, -1) : null;
-  const dateOk = noShow || (returnedIso !== null && returnedIso >= b.start_date && lastValid !== null && returnedIso <= lastValid);
+  const dateOk = returnedIso !== null && returnedIso >= b.start_date && lastValid !== null && returnedIso <= lastValid;
+  const meterEnd = parseHours(meter);
+  const meterOk = meterEnd !== null && b.meter_end !== null && meterEnd >= (b.meter_start ?? 0) && meterEnd < b.meter_end;
+  const typedWrong = (showDate && returned.trim() !== '' && !dateOk) || (showMeter && meter.trim() !== '' && !meterOk);
+  const canRevert = noShow || (!typedWrong && ((showDate && dateOk) || (showMeter && meterOk)));
 
   async function decide(uphold: boolean) {
     setBusy(uphold ? 'manter' : 'reverter');
     setError(null);
     try {
-      await api.resolveCharge(b.id, uphold, uphold || noShow ? undefined : (returnedIso ?? undefined));
+      const fixDate = !uphold && showDate && dateOk ? (returnedIso ?? undefined) : undefined;
+      const fixMeter = !uphold && showMeter && meterOk ? meterEnd : null;
+      await api.resolveCharge(b.id, uphold, fixDate, fixMeter);
       onDone(
         uphold
           ? `Locação nº ${b.id}: cobrança do locador mantida.`
@@ -50,7 +60,13 @@ export function ChargeContestCard({ b, onDone }: { b: Booking; onDone: (message:
       ) : (
         <View style={{ gap: space(2) }}>
           <Row label="Devolução registrada pelo locador" value={b.returned_date ? toBR(b.returned_date) : '—'} />
-          <Row label={`Diárias extras cobradas (${b.extra_days})`} value={money(b.extra_subtotal_cents)} />
+          {b.extra_days > 0 ? <Row label={`Diárias extras cobradas (${b.extra_days})`} value={money(b.extra_subtotal_cents)} /> : null}
+          {showMeter ? (
+            <Row
+              label={`Horímetro: ${formatHours(b.meter_start ?? 0)} → ${formatHours(b.meter_end!)}, ${formatHours(b.extra_hours)} além da franquia`}
+              value={money(b.extra_hours_cents)}
+            />
+          ) : null}
         </View>
       )}
       {b.charge_contest_reason ? <Notice title="O que o cliente diz">{b.charge_contest_reason}</Notice> : null}
@@ -62,14 +78,29 @@ export function ChargeContestCard({ b, onDone }: { b: Booking; onDone: (message:
         {noShow ? (
           <T v="small">Reverter devolve a 1ª diária ao cliente. Manter libera o valor para o locador.</T>
         ) : (
-          <Field
-            label="Se reverter: data real da devolução"
-            value={returned}
-            onChangeText={setReturned}
-            placeholder="DD/MM/AAAA"
-            error={returned && !dateOk ? `Use uma data entre ${toBR(b.start_date)} e ${lastValid ? toBR(lastValid) : ''}.` : null}
-            hint="As diárias depois desta data são devolvidas ao cliente."
-          />
+          <>
+            {showDate ? (
+              <Field
+                label="Se reverter: data real da devolução"
+                value={returned}
+                onChangeText={setReturned}
+                placeholder="DD/MM/AAAA"
+                error={returned && !dateOk ? `Use uma data entre ${toBR(b.start_date)} e ${lastValid ? toBR(lastValid) : ''}.` : null}
+                hint="As diárias depois desta data são devolvidas ao cliente. Deixe em branco para manter a data."
+              />
+            ) : null}
+            {showMeter ? (
+              <Field
+                label="Se reverter: leitura correta do horímetro"
+                value={meter}
+                onChangeText={setMeter}
+                keyboardType="decimal-pad"
+                placeholder={formatHours(b.meter_end!).replace(' h', '')}
+                error={meter.trim() && !meterOk ? `Use uma leitura menor que ${formatHours(b.meter_end!)}.` : null}
+                hint="As horas extras são recalculadas com esta leitura; a diferença volta ao cliente."
+              />
+            ) : null}
+          </>
         )}
       </View>
       <ErrorText error={error} />
@@ -83,7 +114,7 @@ export function ChargeContestCard({ b, onDone }: { b: Booking; onDone: (message:
         />
         <Button
           label="Reverter e devolver"
-          disabled={!dateOk}
+          disabled={!canRevert}
           loading={busy === 'reverter'}
           onPress={() => decide(false)}
           style={styles.action}

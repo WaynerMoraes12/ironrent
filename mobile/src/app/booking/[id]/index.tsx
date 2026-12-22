@@ -7,6 +7,8 @@ import type { Booking } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { statusTone } from '@/components/BookingRow';
 import { MessageThread } from '@/components/messages/MessageThread';
+import { formatHours } from '@/lib/rentalRules';
+import { CancelFeeNote, CustomerCancel, ExtendBox, HourMeterCard, OwnerPickup } from '@/components/booking/RentalRules';
 import { Timeline } from '@/components/booking/Timeline';
 import { ReviewBox } from '@/components/reviews/ReviewBox';
 import { Badge, Button, Card, Divider, ErrorText, Field, Loading, Notice, PageTitle, RequireAuth, Row, Screen, T } from '@/components/ui';
@@ -80,9 +82,18 @@ function BookingInner() {
   const chargeLabel = noShow
     ? 'o não comparecimento registrado pelo locador'
     : b.charge_contest === 'REVERTIDA'
-      ? 'as diárias extras cobradas pelo locador'
-      : `as ${b.extra_days} diária(s) extra(s) cobradas`;
+      ? 'a cobrança do locador'
+      : `a cobrança de ${[
+          b.extra_days > 0 ? `${b.extra_days} diária(s) extra(s)` : '',
+          b.extra_hours > 0 ? `${formatHours(b.extra_hours)} além da franquia` : '',
+        ]
+          .filter(Boolean)
+          .join(' e ')}`;
   const penaltyPending = b.owner_penalty_cents - b.owner_penalty_paid_cents;
+  // prorrogações pagas: cada uma é uma cobrança à parte (as diárias devolvidas saem de unused_refund_cents)
+  const extensionCents = b.charge_requests
+    .filter((c) => c.kind === 'PRORROGACAO' && c.status === 'PAGA')
+    .reduce((sum, c) => sum + c.amount_cents, 0);
 
   return (
     <Screen>
@@ -114,9 +125,13 @@ function BookingInner() {
       ) : null}
 
       <Card style={{ gap: space(3) }}>
-        <Row label={`${money(b.daily_rate_cents)} × ${b.days} dia(s) × ${b.units}`} value={money(b.subtotal_cents)} />
+        <Row label={`${money(b.daily_rate_cents)} × ${b.days - b.extended_days} dia(s) × ${b.units}`} value={money(b.subtotal_cents)} />
+        {b.extended_days > 0 ? <Row label={`Prorrogação (${b.extended_days} dia(s))`} value={money(extensionCents)} /> : null}
         {b.extra_days > 0 ? (
           <Row label={`Diárias extras (${b.extra_days} dia(s) de atraso)`} value={money(b.extra_subtotal_cents)} />
+        ) : null}
+        {b.extra_hours_cents > 0 ? (
+          <Row label={`Horas além da franquia (${formatHours(b.extra_hours)})`} value={money(b.extra_hours_cents)} />
         ) : null}
         {b.unused_days > 0 ? (
           <Row label={`Devolução antecipada: ${b.unused_days} diária(s) devolvida(s)`} value={`− ${money(b.unused_refund_cents)}`} />
@@ -132,7 +147,7 @@ function BookingInner() {
         ) : null}
         {isOwner ? (
           <>
-            <Row label={`Taxa da plataforma (${pct(b.fee_bps)})`} value={`− ${money(b.fee_cents)}`} />
+            <Row label={`Taxa da plataforma (${pct(b.fee_bps)})`} value={`− ${money(b.fee_total_cents)}`} />
             <Divider />
             <Row label="Você recebe (com reembolsos e multa)" value={money(b.owner_net_cents)} strong />
             <T v="small">
@@ -153,14 +168,27 @@ function BookingInner() {
               </>
             ) : (
               <Row
-                label={b.status === 'CANCELADA' || b.status === 'EXPIRADA' ? 'Valor da locação (cancelada, nada é cobrado)' : 'Total'}
-                value={money(b.subtotal_cents + b.extra_subtotal_cents - b.unused_refund_cents)}
+                label={
+                  b.status === 'CANCELADA' || b.status === 'EXPIRADA'
+                    ? b.cancel_fee_cents > 0
+                      ? 'Você pagou (retenção do cancelamento)'
+                      : 'Valor da locação (cancelada, nada é cobrado)'
+                    : 'Total'
+                }
+                value={money(
+                  b.status === 'CANCELADA' || b.status === 'EXPIRADA'
+                    ? b.cancel_fee_cents - b.cancel_fee_refunded_cents
+                    : b.subtotal_cents + extensionCents + b.extra_subtotal_cents + b.extra_hours_cents - b.unused_refund_cents,
+                )}
                 strong
               />
             )}
           </>
         )}
       </Card>
+
+      <CancelFeeNote b={b} isOwner={isOwner} />
+      <HourMeterCard b={b} />
 
       {b.damage_items.length > 0 || b.damage_status !== 'NENHUM' ? (
         <Card title="Laudo de danos" style={{ gap: space(3) }}>
@@ -199,7 +227,7 @@ function BookingInner() {
       {/* Ações do cliente */}
       {isCustomer && contestOpen ? (
         <View style={{ gap: space(3) }}>
-          <Notice tone="warn" title={noShow ? 'O locador registrou que você não compareceu' : 'O locador cobrou diárias extras'}>
+          <Notice tone="warn" title={noShow ? 'O locador registrou que você não compareceu' : 'O locador lançou uma cobrança na devolução'}>
             {`Se não concorda com ${chargeLabel}, conteste até ${new Date(b.charge_contest_until as string).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. A administração analisa e o locador só recebe depois da decisão.`}
           </Notice>
           <Button label="Contestar esta cobrança" variant="secondary" onPress={() => setShowReason('charge')} />
@@ -209,10 +237,18 @@ function BookingInner() {
         <Button label="Pagar agora" onPress={() => router.push(`/booking/${b.id}/pay`)} />
       ) : null}
       {b.charge_requests
-        .filter((c) => c.status === 'PENDENTE')
+        .filter((c) => c.status === 'PENDENTE' && c.kind !== 'PRORROGACAO')
         .map((c) => (
           <View key={c.id} style={{ gap: space(2) }}>
-            <Notice tone="warn" title={c.kind === 'DANO' ? 'Pagamento do dano' : 'Pagamento das diárias extras'}>
+            <Notice
+              tone="warn"
+              title={
+                c.kind === 'DANO'
+                  ? 'Pagamento do dano'
+                  : c.kind === 'HORAS_EXTRAS'
+                    ? 'Pagamento das horas extras'
+                    : 'Pagamento das diárias extras'
+              }>
               {isCustomer
                 ? `Falta pagar ${money(c.amount_cents)}. O repasse ao locador espera este pagamento.`
                 : `O cliente ainda não pagou ${money(c.amount_cents)}. O seu repasse desta locação sai depois desse pagamento.`}
@@ -222,7 +258,7 @@ function BookingInner() {
             ) : null}
           </View>
         ))}
-      {isCustomer && (b.status === 'PRE_RESERVADA' || (b.status === 'PAGA' && now < b.start_date)) ? (
+      {isCustomer && b.status === 'PRE_RESERVADA' ? (
         <Button
           label="Cancelar locação"
           variant="secondary"
@@ -230,6 +266,8 @@ function BookingInner() {
           onPress={() => act('cancel', () => api.cancel(b.id))}
         />
       ) : null}
+      {isCustomer && b.status === 'PAGA' && now < b.start_date ? <CustomerCancel b={b} today={now} busy={busy} act={act} /> : null}
+      {isCustomer && b.status === 'EM_ANDAMENTO' ? <ExtendBox b={b} busy={busy} act={act} /> : null}
       {isCustomer && b.status === 'PAGA' && now >= b.start_date ? (
         <T v="small">A partir do dia da retirada o cancelamento não é mais possível pelo app.</T>
       ) : null}
@@ -258,7 +296,7 @@ function BookingInner() {
                 : showReason === 'charge'
                   ? noShow
                     ? 'Conte o que aconteceu na retirada'
-                    : 'Quando você devolveu a máquina, e como comprova?'
+                    : 'O que está errado na cobrança, e como você comprova? (data da devolução, leitura do horímetro)'
                   : 'Quando e como você devolveu?'
             }
             value={reason}
@@ -285,13 +323,7 @@ function BookingInner() {
       {/* Ações do locador */}
       {isOwner && b.status === 'PAGA' ? (
         <View style={{ gap: space(3) }}>
-          <Button
-            label="Registrar retirada"
-            disabled={now < b.start_date}
-            loading={busy === 'start'}
-            onPress={() => act('start', () => api.startBooking(b.id))}
-            accessibilityHint={`Disponível a partir de ${shortDate(b.start_date)}`}
-          />
+          <OwnerPickup b={b} today={now} busy={busy} act={act} />
           {now < b.start_date ? <T v="small">A retirada pode ser registrada a partir de {shortDate(b.start_date)}.</T> : null}
           {now > b.start_date ? (
             <Button
@@ -323,11 +355,7 @@ function BookingInner() {
         <Button label="Registrar devolução" onPress={() => router.push(`/owner/return/${b.id}`)} />
       ) : null}
       <MessageThread booking={b} viewer={isCustomer ? 'customer' : isOwner ? 'owner' : 'admin'} />
-      <ReviewBox
-        booking={b}
-        viewer={isCustomer ? 'customer' : isOwner ? 'owner' : 'other'}
-        onChange={(review) => setB({ ...b, review })}
-      />
+      <ReviewBox booking={b} viewer={isCustomer ? 'customer' : isOwner ? 'owner' : 'other'} onChange={(review) => setB({ ...b, review })} />
     </Screen>
   );
 }

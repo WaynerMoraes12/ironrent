@@ -38,6 +38,8 @@ export function EquipmentForm({
   const [declared, setDeclared] = useState(centsToText(initial?.declared_value_cents));
   const [daily, setDaily] = useState(centsToText(initial?.daily_rate_cents));
   const [units, setUnits] = useState(String(initial?.units ?? 1));
+  const [hoursPerDay, setHoursPerDay] = useState(String(initial?.hours_per_day ?? 8));
+  const [extraHour, setExtraHour] = useState(centsToText(initial?.extra_hour_cents));
   const [place, setPlace] = useState<Place | null>(initial ? { city: initial.city, lat: initial.lat, lon: initial.lon } : null);
   const [cities, setCities] = useState<City[]>([]);
   const [cityQuery, setCityQuery] = useState('');
@@ -68,6 +70,10 @@ export function EquipmentForm({
     if (declaredCents === null) next.declared = 'Informe o valor do equipamento, como no documento. Ex.: 420.000,00';
     if (dailyCents === null) next.daily = 'Informe o valor da diária. Ex.: 1.350,00';
     if (!Number.isInteger(unitCount) || unitCount < 1 || unitCount > 100) next.units = 'Use um número inteiro de 1 a 100.';
+    const hours = Number(hoursPerDay);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 24) next.hours = 'Use um número inteiro de 1 a 24.';
+    const extraHourCents = extraHour.trim() ? parseMoney(extraHour) : null;
+    if (extraHour.trim() && extraHourCents === null) next.extraHour = 'Informe o valor da hora. Ex.: 180,00';
     if (!place) next.city = 'Escolha a cidade onde a máquina fica.';
     setErrors(next);
     if (Object.keys(next).length || !place || declaredCents === null || dailyCents === null) return;
@@ -82,6 +88,8 @@ export function EquipmentForm({
         declared_value_cents: declaredCents,
         daily_rate_cents: dailyCents,
         units: unitCount,
+        hours_per_day: hours,
+        extra_hour_cents: extraHourCents,
         city: place.city,
         lat: place.lat,
         lon: place.lon,
@@ -155,6 +163,28 @@ export function EquipmentForm({
           error={errors.units}
           hint="Cada unidade pode ser alugada separadamente."
         />
+
+        <View style={styles.pair}>
+          <Field
+            style={styles.half}
+            label="Horas de uso incluídas por diária"
+            value={hoursPerDay}
+            onChangeText={setHoursPerDay}
+            keyboardType="number-pad"
+            error={errors.hours}
+            hint="Conferidas pelo horímetro na retirada e na devolução. O comum é 8 h."
+          />
+          <Field
+            style={styles.half}
+            label="Hora além da franquia (R$, opcional)"
+            value={extraHour}
+            onChangeText={setExtraHour}
+            keyboardType="decimal-pad"
+            placeholder={dailyPreview !== null ? centsToText(Math.ceil(dailyPreview / (Number(hoursPerDay) || 8))) : '180,00'}
+            error={errors.extraHour}
+            hint="Em branco, vale a diária dividida pelas horas incluídas."
+          />
+        </View>
       </Card>
 
       <Card title="Onde ela fica">

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { mediaUrl } from '@/api/client';
-import { money, toBR, weekday } from '@/lib/format';
+import { addDays, money, toBR, weekday } from '@/lib/format';
 import { periodDays } from '@/lib/period';
 import { colors, fonts, radius, space } from '@/theme';
 
@@ -59,6 +59,9 @@ export function ReservationSummary({
         <Text style={styles.totalLabel}>Total</Text>
         <Text style={styles.totalValue}>{money(totalCents)}</Text>
       </View>
+      <Text style={styles.city}>
+        {`Cancelamento grátis até ${toBR(addDays(start, -7))}. Até ${toBR(addDays(start, -2))}, metade volta; depois, nada volta (no máximo uma semana de diárias fica retida). Se a máquina for alugada de novo nas suas datas, a retenção volta para você.`}
+      </Text>
       {footer}
     </View>
   );

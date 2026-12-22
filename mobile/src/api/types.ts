@@ -81,10 +81,14 @@ export interface Lead {
 
 export interface ChargeRequest {
   id: number;
-  kind: 'DIARIAS_EXTRAS' | 'DANO';
+  kind: 'DIARIAS_EXTRAS' | 'HORAS_EXTRAS' | 'DANO' | 'PRORROGACAO';
   amount_cents: number;
-  status: 'PENDENTE' | 'PAGA' | 'CANCELADA' | 'ESTORNADA';
+  status: 'PENDENTE' | 'PAGA' | 'CANCELADA' | 'EXPIRADA' | 'ESTORNADA';
   payment_url: string | null;
+  /** prorrogação: a nova data de devolução */
+  extend_to?: string | null;
+  /** prorrogação: prazo para pagar antes de os dias voltarem a ficar livres */
+  expires_at?: string | null;
 }
 
 export interface Payout {
@@ -174,6 +178,10 @@ export interface Equipment {
   /** média das avaliações visíveis (uma casa); null sem avaliação */
   rating_avg: number | null;
   rating_count: number;
+  /** horas de uso incluídas em cada diária (horímetro) */
+  hours_per_day: number;
+  /** preço da hora além da franquia */
+  extra_hour_cents: number;
 }
 
 export interface SearchResult extends Equipment {
@@ -236,6 +244,8 @@ export interface Booking {
   owner_penalty_paid_cents: number;
   /** o que o locador recebe de fato, depois de reembolsos e multa */
   owner_net_cents: number;
+  /** taxa da plataforma somada no extrato (reserva, prorrogações, horas extras, devoluções) */
+  fee_total_cents: number;
   damage_items: DamageItem[];
   created_at: string;
   /** página de pagamento do gateway, enquanto a pré-reserva espera o pagamento */
@@ -249,6 +259,21 @@ export interface Booking {
   review: Review | null;
   /** até quando o cliente pode avaliar; null = ainda não (ou nunca) */
   review_until: string | null;
+  /** política de cancelamento: até esta data, de graça; até cancel_half_until, metade; depois, tudo (máx. 1 semana) */
+  cancel_free_until: string;
+  cancel_half_until: string;
+  /** quanto ficou com o locador no cancelamento, e quanto já voltou porque as datas foram alugadas de novo */
+  cancel_fee_cents: number;
+  cancel_fee_refunded_cents: number;
+  /** horímetro: franquia por diária, preço da hora extra, leituras (em horas) e excedente */
+  hours_per_day: number;
+  extra_hour_cents: number;
+  meter_start: number | null;
+  meter_end: number | null;
+  extra_hours: number;
+  extra_hours_cents: number;
+  /** dias somados por prorrogações pagas */
+  extended_days: number;
 }
 
 export interface Review {

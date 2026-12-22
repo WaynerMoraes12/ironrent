@@ -23,6 +23,7 @@ import {
 import { dateRange, money, parseBR, parsePct, shortDate, toBR, today } from '@/lib/format';
 import { checkReturnDate } from '@/lib/returns';
 import { pickPhoto } from '@/lib/pick';
+import { formatHours, hourExcess, parseHours } from '@/lib/rentalRules';
 import { colors, fonts, radius, space } from '@/theme';
 
 type UnitState = { damaged: 'nao' | 'sim'; pct: string; description: string; photo: PickedFile | null };
@@ -43,6 +44,7 @@ function Inner() {
   const [b, setB] = useState<Booking | null>(null);
   const [units, setUnits] = useState<UnitState[]>([]);
   const [when, setWhen] = useState(() => toBR(today()));
+  const [meter, setMeter] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [registered, setRegistered] = useState(false);
@@ -85,7 +87,11 @@ function Inner() {
   const set = (i: number, patch: Partial<UnitState>) => setUnits((u) => u.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   const parsed = units.map((u) => (u.damaged === 'sim' ? parsePct(u.pct) : 0));
-  const invalid = parsed.some((p) => p === null) || dateCheck.error !== null;
+  const needsMeter = b.meter_start !== null;
+  const meterEnd = parseHours(meter);
+  const hoursCheck = needsMeter && meterEnd !== null ? hourExcess(b, meterEnd, returnedDate) : null;
+  const invalid =
+    parsed.some((p) => p === null) || dateCheck.error !== null || (needsMeter && (meterEnd === null || hoursCheck?.problem != null));
   const damageTotal = parsed.reduce<number>((sum, p) => sum + Math.round((b.declared_value_cents * (p ?? 0)) / 10000), 0);
 
   async function submit() {
@@ -96,7 +102,7 @@ function Inner() {
       .map((u, i) => ({ unit_index: i, pct_bps: parsed[i] ?? 0, description: u.description.trim() }))
       .filter((it) => it.pct_bps > 0);
     try {
-      await api.registerReturn(b.id, items, returnedDate);
+      await api.registerReturn(b.id, items, returnedDate, needsMeter ? meterEnd : null);
     } catch (e) {
       setError((e as Error).message);
       setSaving(false);
@@ -144,6 +150,26 @@ function Inner() {
           <Notice tone="warn">
             {`${dateCheck.extraDays} dia(s) depois da data combinada: viram diárias extras para o cliente, que pode contestar em até 72 h. Seu repasse espera esse prazo.`}
           </Notice>
+        ) : null}
+        {needsMeter ? (
+          <Field
+            label="Horímetro na devolução"
+            value={meter}
+            onChangeText={setMeter}
+            keyboardType="decimal-pad"
+            placeholder="1.234,5"
+            error={meter.trim() && meterEnd === null ? 'Use só números, como 1.234,5.' : (hoursCheck?.problem ?? null)}
+            hint={`Na retirada: ${formatHours(b.meter_start!)}. Cada diária inclui ${b.hours_per_day} h.`}
+          />
+        ) : null}
+        {hoursCheck && !hoursCheck.problem ? (
+          hoursCheck.extra > 0 ? (
+            <Notice tone="warn">
+              {`${formatHours(hoursCheck.used)} usadas, ${formatHours(hoursCheck.extra)} além da franquia de ${formatHours(hoursCheck.allowance)}: ${money(hoursCheck.cents)} para o cliente, que pode contestar em até 72 h.`}
+            </Notice>
+          ) : (
+            <Notice>{`${formatHours(hoursCheck.used)} usadas, dentro da franquia de ${formatHours(hoursCheck.allowance)}.`}</Notice>
+          )
         ) : null}
         {dateCheck.unusedDays > 0 ? (
           <Notice>{`Devolução ${dateCheck.unusedDays} dia(s) antes do combinado: essas diárias são devolvidas ao cliente.`}</Notice>

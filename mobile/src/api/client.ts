@@ -136,6 +136,10 @@ export interface EquipmentInput {
   lat: number;
   lon: number;
   city: string;
+  /** horas de uso incluídas em cada diária; padrão 8 */
+  hours_per_day?: number;
+  /** preço da hora além da franquia; sem valor, a diária dividida pelas horas */
+  extra_hour_cents?: number | null;
 }
 
 export interface DamageInput {
@@ -198,10 +202,11 @@ export const api = {
   deleteWindow: (id: number, windowId: number) => request<void>('DELETE', `/equipments/${id}/windows/${windowId}`),
   received: () => request<Booking[]>('GET', '/bookings/received'),
   balance: () => request<Balance>('GET', '/me/balance'),
-  startBooking: (id: number) => request<Booking>('POST', `/bookings/${id}/start`),
+  startBooking: (id: number, meter_start?: number | null) =>
+    request<Booking>('POST', `/bookings/${id}/start`, meter_start == null ? undefined : { meter_start }),
   noShow: (id: number) => request<Booking>('POST', `/bookings/${id}/no-show`),
-  registerReturn: (id: number, items: DamageInput[], returned_date?: string) =>
-    request<Booking>('POST', `/bookings/${id}/return`, { items, returned_date }),
+  registerReturn: (id: number, items: DamageInput[], returned_date?: string, meter_end?: number | null) =>
+    request<Booking>('POST', `/bookings/${id}/return`, { items, returned_date, meter_end: meter_end ?? undefined }),
   uploadDamagePhoto: async (id: number, unitIndex: number, file: PickedFile) =>
     request<Booking>('POST', `/bookings/${id}/damage-photos`, undefined, await fileForm(file, 'FOTO', { unit_index: String(unitIndex) })),
 
@@ -219,6 +224,8 @@ export const api = {
   myBookings: () => request<Booking[]>('GET', '/bookings/mine'),
   booking: (id: number) => request<Booking>('GET', `/bookings/${id}`),
   cancel: (id: number) => request<Booking>('POST', `/bookings/${id}/cancel`),
+  extend: (id: number, end_date: string, key?: string) =>
+    request<Booking>('POST', `/bookings/${id}/extend`, { end_date }, undefined, idem(key)),
   acceptDamage: (id: number) => request<Booking>('POST', `/bookings/${id}/damage/accept`),
   contestDamage: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/damage/contest`, { reason }),
   reportReturn: (id: number, reason: string) => request<Booking>('POST', `/bookings/${id}/report-return`, { reason }),
@@ -243,8 +250,8 @@ export const api = {
   pendingPhotos: () => request<AdminPhoto[]>('GET', '/admin/photos'),
   approvePhoto: (photoId: number) => request<Photo>('POST', `/admin/photos/${photoId}/approve`),
   rejectPhoto: (photoId: number, reason: string) => request<Photo>('POST', `/admin/photos/${photoId}/reject`, { reason }),
-  resolveCharge: (id: number, uphold: boolean, returned_date?: string) =>
-    request<Booking>('POST', `/admin/bookings/${id}/resolve-charge`, { uphold, returned_date }),
+  resolveCharge: (id: number, uphold: boolean, returned_date?: string, meter_end?: number | null) =>
+    request<Booking>('POST', `/admin/bookings/${id}/resolve-charge`, { uphold, returned_date, meter_end: meter_end ?? undefined }),
   reject: (id: number, reason: string) => request<Equipment>('POST', `/admin/equipments/${id}/reject`, { reason }),
   disputes: () => request<Booking[]>('GET', '/admin/disputes'),
   pendingCharges: () => request<AdminCharge[]>('GET', '/admin/charges'),

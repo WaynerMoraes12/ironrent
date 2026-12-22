@@ -126,6 +126,8 @@ export function EquipmentDetail({ id, withSeo, initial }: { id: number; withSeo?
         <Fact label="Unidades" value={String(eq.units)} />
         <Fact label="Retirada em" value={eq.city} />
         <Fact label="Valor declarado" value={money(eq.declared_value_cents)} />
+        <Fact label="Uso incluído" value={`${eq.hours_per_day} h por diária`} />
+        <Fact label="Hora extra" value={money(eq.extra_hour_cents)} />
       </View>
       <View style={styles.badges}>
         <Badge label="Posse verificada por vídeo" tone="ok" />
