@@ -11,7 +11,7 @@ from ..deps import current_user, get_db, get_now
 from ..models import Booking, Equipment, User
 from ..presenters import booking_out
 from ..ratelimit import by_user
-from ..schemas import BalanceOut, BookingIn, BookingOut, PayIn
+from ..schemas import BalanceOut, BookingIn, BookingOut, ExtendIn, PayIn
 from ..services import availability, ledger, payouts
 from ..services import booking as svc
 from ..config import settings
@@ -80,6 +80,19 @@ def cancel_booking(booking_id: int, user: User = Depends(current_user), db: Sess
     return booking_out(svc.cancel(db, b, user, now))
 
 
+@router.post("/bookings/{booking_id}/extend", response_model=BookingOut, dependencies=[Depends(by_user("booking"))])
+def extend_booking(
+    booking_id: int, data: ExtendIn, user: User = Depends(current_user), db: Session = Depends(get_db),
+    now: datetime = Depends(get_now), idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
+    """Cliente pede mais dias com a máquina na obra; o prazo muda quando a prorrogação é paga."""
+    def action():
+        b = svc.get_visible(db, booking_id, user)
+        return booking_out(svc.extend(db, b, user, data.end_date, now))
+
+    return idempotency.run(db, user, idempotency_key, f"POST /bookings/{booking_id}/extend", data, now, action)
+
+
 @router.get("/me/balance", response_model=BalanceOut)
 def my_balance(user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
     svc.settle_contest_windows(db, now)
@@ -89,14 +102,18 @@ def my_balance(user: User = Depends(current_user), db: Session = Depends(get_db)
 # ---------- Ciclo de vida ----------
 from fastapi import File, Form, HTTPException, UploadFile  # noqa: E402
 
-from ..schemas import ReasonIn, ReturnIn  # noqa: E402
+from ..schemas import ReasonIn, ReturnIn, StartIn  # noqa: E402
 from ..services.media import received, write_media  # noqa: E402
 from ..services.photos import PhotoQueueBusy, PhotoRejected, clean_photo  # noqa: E402
 
 
 @router.post("/bookings/{booking_id}/start", response_model=BookingOut)
-def start_booking(booking_id: int, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
-    return booking_out(svc.start(db, svc.get_visible(db, booking_id, user), user, now))
+def start_booking(
+    booking_id: int, data: StartIn | None = None, user: User = Depends(current_user), db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+):
+    meter = data.meter_start if data else None
+    return booking_out(svc.start(db, svc.get_visible(db, booking_id, user), user, now, meter))
 
 
 @router.post("/bookings/{booking_id}/no-show", response_model=BookingOut)
@@ -109,7 +126,7 @@ def register_return(
     booking_id: int, data: ReturnIn, user: User = Depends(current_user), db: Session = Depends(get_db), now: datetime = Depends(get_now)
 ):
     b = svc.get_visible(db, booking_id, user)
-    out = booking_out(svc.register_return(db, b, user, data.items, data.returned_date, now))
+    out = booking_out(svc.register_return(db, b, user, data.items, data.returned_date, now, data.meter_end))
     payouts.dispatch_queued(db, now)  # multa liberada vai ao cliente
     return out
 

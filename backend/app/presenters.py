@@ -44,6 +44,8 @@ def equipment_out(eq: Equipment, reveal_private: bool) -> EquipmentOut:
         verification_code=eq.verification_code if reveal_private else None,
         size_class=size,
         fee_bps=bps,
+        hours_per_day=eq.hours_per_day,
+        extra_hour_cents=hours.equipment_hour_price(eq),
         media=[
             MediaOut(
                 id=m.id,
@@ -67,6 +69,7 @@ from sqlalchemy import func, select  # noqa: E402
 from sqlalchemy.orm import object_session  # noqa: E402
 
 from .models import Booking, ChargeRequest, LedgerEntry, Payout, Review  # noqa: E402
+from .services import cancellation, hours  # noqa: E402
 from .services.messages import contacts_open  # noqa: E402
 from .services.reviews import public_name, review_until  # noqa: E402
 from .schemas import BookingOut, ChargeRequestOut, DamageItemOut, ReviewOut, AdminReviewOut  # noqa: E402
@@ -84,8 +87,11 @@ def _money_view(b: Booking) -> dict:
     charges = list(db.scalars(select(ChargeRequest).where(ChargeRequest.booking_id == b.id).order_by(ChargeRequest.id))) if db else []
     return {
         "owner_net_cents": net if entries else b.payout_cents, "owner_penalty_paid_cents": paid,
+        # taxa da plataforma depois de prorrogações, horas extras e devoluções (o que o extrato diz)
+        "fee_total_cents": sum(e.amount_cents for e in entries if e.kind == "FEE") if entries else b.fee_cents,
         "charge_requests": [
-            ChargeRequestOut(id=c.id, kind=c.kind, amount_cents=c.amount_cents, status=c.status, payment_url=c.payment_url)
+            ChargeRequestOut(id=c.id, kind=c.kind, amount_cents=c.amount_cents, status=c.status, payment_url=c.payment_url,
+                             extend_to=c.extend_to, expires_at=c.expires_at)
             for c in charges
         ],
     }
@@ -131,6 +137,17 @@ def booking_out(b: Booking) -> BookingOut:
         unused_days=b.unused_days,
         unused_refund_cents=b.unused_refund_cents,
         owner_penalty_cents=b.owner_penalty_cents,
+        cancel_free_until=cancellation.free_until(b.start_date),
+        cancel_half_until=cancellation.half_until(b.start_date),
+        cancel_fee_cents=b.cancel_fee_cents,
+        cancel_fee_refunded_cents=b.cancel_fee_refunded_cents,
+        hours_per_day=b.hours_per_day,
+        extra_hour_cents=b.extra_hour_cents,
+        meter_start=b.meter_start_tenths / 10 if b.meter_start_tenths is not None else None,
+        meter_end=b.meter_end_tenths / 10 if b.meter_end_tenths is not None else None,
+        extra_hours=b.extra_hours_tenths / 10,
+        extra_hours_cents=b.extra_hours_cents,
+        extended_days=b.extended_days,
         payment_url=b.payment_url if b.status == "PRE_RESERVADA" else None,
         **_money_view(b),
         damage_items=[

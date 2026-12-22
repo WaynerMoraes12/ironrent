@@ -67,6 +67,8 @@ class EquipmentIn(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     city: str = Field(min_length=2, max_length=120)
+    hours_per_day: int = Field(default=8, ge=1, le=24)  # horas de uso incluídas em cada diária
+    extra_hour_cents: int | None = Field(default=None, gt=0, le=10**9)  # sem valor: diária ÷ horas incluídas
 
 
 class EquipmentPatch(BaseModel):
@@ -79,6 +81,8 @@ class EquipmentPatch(BaseModel):
     lat: float | None = Field(default=None, ge=-90, le=90)
     lon: float | None = Field(default=None, ge=-180, le=180)
     city: str | None = Field(default=None, min_length=2, max_length=120)
+    hours_per_day: int | None = Field(default=None, ge=1, le=24)
+    extra_hour_cents: int | None = Field(default=None, gt=0, le=10**9)
 
 
 class MediaOut(BaseModel):
@@ -155,6 +159,8 @@ class EquipmentOut(BaseModel):
     windows: list[WindowOut]
     rating_avg: float | None = None  # média das avaliações visíveis (uma casa decimal)
     rating_count: int = 0
+    hours_per_day: int = 8
+    extra_hour_cents: int = 0  # preço da hora além da franquia
 
 
 class RejectIn(BaseModel):
@@ -182,6 +188,10 @@ class BookingIn(BaseModel):
     units: int = Field(ge=1, le=100)
     accept_terms: bool
     term_version: str
+
+
+class ExtendIn(BaseModel):
+    end_date: date  # nova data de devolução
 
 
 class PayIn(BaseModel):
@@ -235,8 +245,23 @@ class BookingOut(BaseModel):
     unused_days: int = 0
     unused_refund_cents: int = 0
     owner_penalty_cents: int = 0
+    # Política de cancelamento: até cancel_free_until, de graça; até cancel_half_until, metade; depois, tudo
+    # (no máximo uma semana de diárias). cancel_fee_* = quanto ficou retido e quanto já voltou por realocação.
+    cancel_free_until: date | None = None
+    cancel_half_until: date | None = None
+    cancel_fee_cents: int = 0
+    cancel_fee_refunded_cents: int = 0
+    # Horímetro: franquia por diária, preço da hora excedente, leituras e o que passou da franquia.
+    hours_per_day: int = 8
+    extra_hour_cents: int = 0
+    meter_start: float | None = None
+    meter_end: float | None = None
+    extra_hours: float = 0
+    extra_hours_cents: int = 0
+    extended_days: int = 0  # dias somados por prorrogações pagas
     owner_penalty_paid_cents: int = 0  # quanto da multa já chegou ao cliente (o resto espera o saldo do locador)
     owner_net_cents: int = 0  # o que o locador recebe de fato, depois de reembolsos e multa
+    fee_total_cents: int = 0  # taxa da plataforma somada no extrato (reserva, prorrogações, horas extras, devoluções)
     payment_url: str | None = None  # página de pagamento do gateway, enquanto a pré-reserva espera
     charge_requests: list["ChargeRequestOut"] = []  # cobranças depois da reserva (diárias extras, dano)
     damage_items: list[DamageItemOut]
@@ -259,9 +284,14 @@ class DamageItemIn(BaseModel):
     description: str = Field(default="", max_length=1000)
 
 
+class StartIn(BaseModel):
+    meter_start: float | None = Field(default=None, ge=0, le=1_000_000)  # horímetro na retirada, em horas (1234,5)
+
+
 class ReturnIn(BaseModel):
     items: list[DamageItemIn] = Field(default_factory=list, max_length=100)
     returned_date: date | None = None  # padrão: hoje
+    meter_end: float | None = Field(default=None, ge=0, le=1_000_000)  # obrigatório se a retirada teve leitura
 
 
 class ReasonIn(BaseModel):
@@ -276,6 +306,7 @@ class ResolveItemIn(BaseModel):
 class ResolveChargeIn(BaseModel):
     uphold: bool  # True = mantém a cobrança do locador; False = reverte
     returned_date: date | None = None  # diárias extras revertidas: a data em que a máquina voltou
+    meter_end: float | None = Field(default=None, ge=0, le=1_000_000)  # horas extras revertidas: a leitura correta da devolução
 
 
 class ResolveIn(BaseModel):
@@ -343,10 +374,12 @@ class LeadStatusIn(BaseModel):
 # ---------- Pagamentos ----------
 class ChargeRequestOut(BaseModel):
     id: int
-    kind: str  # DIARIAS_EXTRAS | DANO
+    kind: str  # DIARIAS_EXTRAS | HORAS_EXTRAS | DANO | PRORROGACAO
     amount_cents: int
-    status: str  # PENDENTE | PAGA | CANCELADA | ESTORNADA
+    status: str  # PENDENTE | PAGA | CANCELADA | EXPIRADA | ESTORNADA
     payment_url: str | None
+    extend_to: date | None = None  # prorrogação: a nova data de devolução
+    expires_at: datetime | None = None  # prorrogação: prazo para pagar antes de os dias serem liberados
 
 
 class PayoutOut(BaseModel):

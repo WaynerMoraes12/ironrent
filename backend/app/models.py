@@ -80,6 +80,10 @@ class Equipment(Base):
     # Soma e quantidade das avaliações visíveis: a média sai daqui, sem consulta extra na busca.
     rating_sum: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Horímetro: cada diária inclui hours_per_day horas de uso; a hora a mais custa extra_hour_cents
+    # (sem valor, a diária dividida pelas horas incluídas, arredondada para cima).
+    hours_per_day: Mapped[int] = mapped_column(Integer, default=8, server_default="8")
+    extra_hour_cents: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     owner: Mapped[User] = relationship()
     media: Mapped[list[EquipmentMedia]] = relationship(back_populates="equipment", cascade="all, delete-orphan")
@@ -174,6 +178,20 @@ class Booking(Base):
     unused_refund_cents: Mapped[int] = mapped_column(BigInteger, default=0)
     owner_penalty_cents: Mapped[int] = mapped_column(BigInteger, default=0)  # locador cancelou locação paga
     extra_payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # cobrança das diárias extras
+    # Cancelamento pelo cliente perto da retirada: parte fica com o locador. Se as datas forem alugadas de
+    # novo, volta ao cliente na proporção; o repasse do que sobrou espera cancel_fee_until (fim do período).
+    cancel_fee_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    cancel_fee_refunded_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    cancel_fee_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Horímetro (cópia das condições na reserva; leituras em décimos de hora).
+    hours_per_day: Mapped[int] = mapped_column(Integer, default=8, server_default="8")
+    extra_hour_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    meter_start_tenths: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    meter_end_tenths: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    extra_hours_tenths: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    extra_hours_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    # Prorrogações pagas (dias somados ao fim da locação).
+    extended_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
     equipment: Mapped[Equipment] = relationship()
@@ -201,13 +219,18 @@ class ChargeRequest(Base):
     __tablename__ = "charge_requests"
     id: Mapped[int] = mapped_column(primary_key=True)
     booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), index=True)
-    kind: Mapped[str] = mapped_column(String(16))  # DIARIAS_EXTRAS | DANO
+    kind: Mapped[str] = mapped_column(String(16))  # DIARIAS_EXTRAS | HORAS_EXTRAS | DANO | PRORROGACAO
     amount_cents: Mapped[int] = mapped_column(BigInteger)
     payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     payment_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    status: Mapped[str] = mapped_column(String(10), default="PENDENTE")  # PENDENTE | PAGA | CANCELADA
+    # PENDENTE | PAGA | CANCELADA | EXPIRADA (prorrogação não paga no prazo) | ESTORNADA
+    status: Mapped[str] = mapped_column(String(10), default="PENDENTE")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Prorrogação: nova data final e prazo do pagamento (enquanto pendente, os dias ficam guardados).
+    extend_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    refunded_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
 
 
 class Payout(Base):

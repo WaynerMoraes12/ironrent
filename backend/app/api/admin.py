@@ -133,7 +133,7 @@ def resolve_charge(
     now: datetime = Depends(get_now),
 ):
     b = _booking(db, booking_id)
-    out = booking_out(booking_svc.resolve_charge(db, b, admin, data.uphold, data.returned_date, now))
+    out = booking_out(booking_svc.resolve_charge(db, b, admin, data.uphold, data.returned_date, now, data.meter_end))
     payouts.dispatch_queued(db, now)  # multa liberada vai ao cliente
     return out
 

@@ -153,3 +153,40 @@ def test_confirmed_and_received_webhooks_together_charge_once(client, db_session
         status = s.get(models.Booking, b["id"]).status
     assert status == "PAGA"
     assert charges == 1
+
+
+def test_extension_and_new_booking_racing_for_the_same_day(client, clock, db_sessionmaker, make_user, owner, admin, customer, monkeypatch):
+    """A obra atrasou e o cliente prorroga no mesmo instante em que outras obras reservam o dia seguinte.
+    Sem a trava de processo, o FOR UPDATE na máquina decide: o dia fica com um só."""
+    import time
+
+    from app.services import availability
+    from app.services import booking as svc
+
+    from .booking_helpers import paid_booking
+
+    eq = approved_equipment(client, owner, admin, units=1)
+    b = paid_booking(client, customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    clock.set("2027-03-11T12:00:00")
+    assert client.post(f"/bookings/{b['id']}/start", headers=auth(owner)).status_code == 200
+    others = [make_user(f"Obra vizinha {i}") for i in range(5)]
+
+    monkeypatch.setattr(svc, "_booking_lock", nullcontext())
+    original = availability.occupying
+
+    def slow(*a, **kw):
+        spans = original(*a, **kw)
+        time.sleep(0.2)
+        return spans
+
+    monkeypatch.setattr(availability, "occupying", slow)
+
+    def go(i):
+        if i == 0:
+            return client.post(f"/bookings/{b['id']}/extend", json={"end_date": "2027-03-13"}, headers=auth(customer))
+        return book(client, others[i - 1], eq["id"], start="2027-03-13", end="2027-03-13")
+
+    res = together(6, go)
+    winners = [r for r in res if getattr(r, "status_code", None) in (200, 201)]
+    assert len(winners) == 1, _codes(res)
+    assert all(getattr(r, "status_code", None) in (200, 201, 409) for r in res), _codes(res)

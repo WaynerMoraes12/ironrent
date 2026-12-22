@@ -20,7 +20,7 @@ from ..schemas import BookingIn
 from ..terms import TERM_VERSION
 from ..text import money
 from ..timeutil import today_br
-from . import availability, ledger, payouts
+from . import availability, cancellation, hours, ledger, payouts
 from .verification import classify
 
 MAX_RENTAL_DAYS = 365
@@ -115,6 +115,7 @@ def create(db: Session, data: BookingIn, customer: User, now: datetime) -> Booki
             declared_value_cents=eq.declared_value_cents, size_class=size, fee_bps=fee_bps,
             subtotal_cents=subtotal, fee_cents=fee, payout_cents=payout, term_version=TERM_VERSION,
             term_accepted_at=now, expires_at=now + timedelta(minutes=settings.pre_reservation_minutes),
+            hours_per_day=eq.hours_per_day, extra_hour_cents=hours.equipment_hour_price(eq),
         )
         db.add(b)
         db.commit()
@@ -170,6 +171,7 @@ def pay(db: Session, b: Booking, user: User, method: str, card_number: str | Non
     ledger.record_rental_charge(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
     db.commit()
     _notify_paid(b)
+    cancellation.give_back_freed_dates(db, b, now)
     return b
 
 
@@ -210,6 +212,7 @@ def on_booking_paid(db: Session, b: Booking, payment_id: str, now: datetime) -> 
         ledger.record_rental_charge(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
         db.commit()
         _notify_paid(b)
+        cancellation.give_back_freed_dates(db, b, now)
         return
     # Sem vaga (ou cancelada): devolve tudo.
     result = get_provider().refund(payment_id, b.subtotal_cents)
@@ -272,6 +275,15 @@ def expire_holds(db: Session, now: datetime) -> int:
             b.payment_url = None
     db.flush()
     expired = availability.expire_stale(db, now)
+    # Prorrogações vencidas: cancela o link no gateway (pagamento tardio é tratado em _on_extension_paid).
+    for cr in db.scalars(select(ChargeRequest).where(
+        ChargeRequest.kind == "PRORROGACAO", ChargeRequest.status == "EXPIRADA", ChargeRequest.payment_url.is_not(None)
+    )).all():
+        try:
+            get_provider().cancel_charge(cr.payment_id or "")
+        except Exception:  # noqa: BLE001
+            log.warning("Não deu para cancelar a cobrança %s da prorrogação %s", cr.payment_id, cr.id, exc_info=True)
+        cr.payment_url = None
     db.commit()
     return expired
 
@@ -297,9 +309,15 @@ def cancel(db: Session, b: Booking, user: User, now: datetime) -> Booking:
     if pending_charge:
         get_provider().cancel_charge(pending_charge)  # se o pagamento chegar mesmo assim, o webhook devolve
     if was_paid:
-        _refund_or_fail(db, b.payment_id or "", b.subtotal_cents)
+        # Cliente desistindo perto da retirada: parte fica com o locador (ver services/cancellation.py).
+        fee = cancellation.fee_for(b, today) if who == "CLIENTE" else 0
+        if b.subtotal_cents > fee:
+            _refund_or_fail(db, b.payment_id or "", b.subtotal_cents - fee)
         b.payment_refunded_at = now  # evento "pago" que chegue depois (cartão: liquidação) não devolve de novo
-        ledger.record_refund(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
+        if fee:
+            cancellation.retain(db, b, fee)
+        else:
+            ledger.record_refund(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
         penalty = (b.subtotal_cents * settings.owner_cancel_penalty_bps + 5000) // 10000
         if who == "LOCADOR" and penalty:  # o cliente se programou: o locador que desiste paga multa a ele
             with user_lock(db, b.equipment.owner_id):  # dois cancelamentos ao mesmo tempo não usam o mesmo saldo
@@ -330,13 +348,17 @@ from ..timeutil import start_of_day_utc  # noqa: E402
 from . import damage as damage_svc  # noqa: E402
 
 
-_CHARGE_LABEL = {"DIARIAS_EXTRAS": "diárias extras", "DANO": "dano"}
+_CHARGE_LABEL = {"DIARIAS_EXTRAS": "diárias extras", "HORAS_EXTRAS": "horas extras", "DANO": "dano", "PRORROGACAO": "prorrogação"}
 
 
-def _request_charge(db: Session, b: Booking, kind: str, amount_cents: int, now: datetime) -> ChargeRequest:
+def _request_charge(
+    db: Session, b: Booking, kind: str, amount_cents: int, now: datetime, extend_to: date | None = None
+) -> ChargeRequest:
     """Cobra do cliente depois da reserva. No simulado sai paga; com gateway, vai um link por e-mail.
     Se o meio de pagamento recusar, desfaz a transação e responde 402."""
-    cr = ChargeRequest(booking_id=b.id, kind=kind, amount_cents=amount_cents, created_at=now)
+    cr = ChargeRequest(booking_id=b.id, kind=kind, amount_cents=amount_cents, created_at=now, extend_to=extend_to)
+    if extend_to is not None:
+        cr.expires_at = now + timedelta(minutes=settings.pre_reservation_minutes)
     db.add(cr)
     db.flush()
     label = _CHARGE_LABEL[kind]
@@ -352,6 +374,14 @@ def _request_charge(db: Session, b: Booking, kind: str, amount_cents: int, now: 
         cr.status, cr.paid_at = "PAGA", now
     else:
         cr.payment_url = charge.url
+        if extend_to is not None:
+            mail.send(
+                b.customer.email, f"Pague a prorrogação: locação #{b.id}",
+                f"Olá, {b.customer.name}.\n\nPara ficar com {b.equipment.name} até {extend_to:%d/%m/%Y}, pague "
+                f"{money(amount_cents)} em até {settings.pre_reservation_minutes} minutos:\n{charge.url}\n\n"
+                "Depois desse prazo, os dias voltam a ficar livres para outros clientes.",
+            )
+            return cr
         mail.send(
             b.customer.email, f"Pagamento de {label}: locação #{b.id}",
             f"Olá, {b.customer.name}.\n\nFicou {money(amount_cents)} de {label} na locação de {b.equipment.name}. "
@@ -364,6 +394,9 @@ def on_charge_paid(db: Session, cr: ChargeRequest, now: datetime) -> None:
     """Webhook: cobrança posterior paga. Se tinha sido cancelada (cobrança revertida), devolve."""
     b = db.get(Booking, cr.booking_id)
     assert b is not None
+    if cr.kind == "PRORROGACAO" and cr.status in ("PENDENTE", "EXPIRADA"):
+        _on_extension_paid(db, b, cr, now)
+        return
     if cr.status == "PENDENTE":
         cr.status, cr.paid_at, cr.payment_url = "PAGA", now, None
         db.flush()
@@ -396,13 +429,14 @@ def _require_customer(b: Booking, user: User) -> None:
         raise _fail(status.HTTP_403_FORBIDDEN, "Apenas o cliente pode fazer isso.")
 
 
-def start(db: Session, b: Booking, user: User, now: datetime) -> Booking:
+def start(db: Session, b: Booking, user: User, now: datetime, meter_start: float | None = None) -> Booking:
     _require_owner(b, user)
     if b.status != "PAGA":
         raise _fail(status.HTTP_409_CONFLICT, "A retirada só pode ser registrada em locações pagas.")
     if today_br(now) < b.start_date:
         raise _fail(status.HTTP_409_CONFLICT, "A retirada só pode ser registrada a partir da data de início.")
-    transition(db, b, ("PAGA",), "EM_ANDAMENTO", started_at=now)
+    reading = hours.check_pickup(b, meter_start)
+    transition(db, b, ("PAGA",), "EM_ANDAMENTO", started_at=now, meter_start_tenths=reading)
     db.commit()
     return b
 
@@ -457,9 +491,66 @@ def _apply_return(db: Session, b: Booking, returned: date, now: datetime, contes
             b.charge_contest_until = now + timedelta(hours=settings.charge_contest_hours)
     unused = max(0, (b.end_date - returned).days)
     if unused and settings.refund_unused_days:
-        _refund_days(db, b, unused)
+        _refund_unused(db, b, unused)
         b.unused_days += unused
         b.unused_refund_cents += engine.quote(b.daily_rate_cents, unused, b.units, b.fee_bps)[0]
+
+
+def _apply_hours(db: Session, b: Booking, end_tenths: int, returned: date, now: datetime, contestable: bool = True) -> None:
+    """Leitura da devolução: cobra as horas além da franquia. Lançada só pelo locador, o cliente pode contestar."""
+    b.meter_end_tenths = end_tenths
+    extra, cents = hours.excess(b, end_tenths, returned)
+    b.extra_hours_tenths, b.extra_hours_cents = extra, cents
+    if cents:
+        _request_charge(db, b, "HORAS_EXTRAS", cents, now)
+        ledger.record_rental_charge(db, b, *cancellation.split(b, cents), b.equipment.owner_id)
+        if contestable:
+            b.charge_contest_until = now + timedelta(hours=settings.charge_contest_hours)
+
+
+def _lower_hours(db: Session, b: Booking, end_tenths: int, returned: date, now: datetime) -> None:
+    """Contestação revertida: recalcula as horas extras com a leitura corrigida. Nunca cobra mais que antes."""
+    extra, cents = hours.excess(b, end_tenths, returned)
+    if cents >= b.extra_hours_cents:
+        return
+    diff = b.extra_hours_cents - cents
+    cr = db.scalar(select(ChargeRequest).where(
+        ChargeRequest.booking_id == b.id, ChargeRequest.kind == "HORAS_EXTRAS", ChargeRequest.status.in_(("PENDENTE", "PAGA"))
+    ).order_by(ChargeRequest.id.desc()))
+    owner_id = b.equipment.owner_id
+    if cr is not None and cr.status == "PENDENTE":
+        # Ainda não paga: cancela o link e, se sobrar hora extra, emite outro com o valor novo.
+        get_provider().cancel_charge(cr.payment_id or "")
+        cr.status, cr.payment_url = "CANCELADA", None
+        ledger.record_refund(db, b, *cancellation.split(b, cr.amount_cents), owner_id)
+        if cents:
+            _request_charge(db, b, "HORAS_EXTRAS", cents, now)
+            ledger.record_rental_charge(db, b, *cancellation.split(b, cents), owner_id)
+    elif cr is not None:
+        _refund_or_fail(db, cr.payment_id or "", diff)
+        cr.refunded_cents += diff
+        ledger.record_refund(db, b, *cancellation.split(b, diff), owner_id)
+    b.meter_end_tenths, b.extra_hours_tenths, b.extra_hours_cents = end_tenths, extra, cents
+
+
+def _refund_unused(db: Session, b: Booking, days: int) -> None:
+    """Diárias não usadas voltam primeiro dos pagamentos de prorrogação (a mais recente antes) e só depois
+    do pagamento original: cada estorno sai do pagamento que de fato cobriu aqueles dias."""
+    per_day = b.daily_rate_cents * b.units
+    owner_id = b.equipment.owner_id
+    for cr in db.scalars(select(ChargeRequest).where(
+        ChargeRequest.booking_id == b.id, ChargeRequest.kind == "PRORROGACAO", ChargeRequest.status == "PAGA"
+    ).order_by(ChargeRequest.extend_to.desc(), ChargeRequest.id.desc())).all():
+        take = min(days, (cr.amount_cents - cr.refunded_cents) // per_day)
+        if take <= 0:
+            continue
+        sub, fee, payout = engine.quote(b.daily_rate_cents, take, b.units, b.fee_bps)
+        _refund_or_fail(db, cr.payment_id or "", sub)
+        cr.refunded_cents += sub
+        ledger.record_refund(db, b, sub, fee, payout, owner_id)
+        days -= take
+    if days > 0:
+        _refund_days(db, b, days)
 
 
 def _refund_days(db: Session, b: Booking, days: int, payment_id: str | None = None) -> None:
@@ -476,6 +567,8 @@ def _payouts_settled(db: Session, b: Booking, now: datetime) -> bool:
         ChargeRequest.booking_id == b.id, ChargeRequest.status == "PENDENTE"
     )):
         return False
+    if b.cancel_fee_until is not None and now < b.cancel_fee_until:
+        return False  # retenção de cancelamento: as datas ainda podem ser alugadas de novo
     return not (b.charge_contest is None and b.charge_contest_until is not None and now <= b.charge_contest_until)
 
 
@@ -497,6 +590,16 @@ def settle_contest_windows(db: Session, now: datetime) -> None:
             Booking.charge_contest.is_(None), Booking.charge_contest_until.is_not(None), Booking.charge_contest_until < now
         )
     ).all()
+    held = db.scalars(select(Booking).where(Booking.cancel_fee_until.is_not(None), Booking.cancel_fee_until <= now)).all()
+    for b in held:
+        # Período da locação cancelada acabou: o que ficou retido é do locador. Atômico, libera uma vez.
+        result = db.execute(
+            update(Booking).where(Booking.id == b.id, Booking.cancel_fee_until.is_not(None))
+            .values(cancel_fee_until=None).execution_options(synchronize_session=False)
+        )
+        db.refresh(b)
+        if result.rowcount == 1:
+            _release_if_settled(db, b, now)
     for b in rows:
         # Atômico: se a contestação chegou no último instante, ela vence e nada é liberado.
         result = db.execute(
@@ -508,7 +611,7 @@ def settle_contest_windows(db: Session, now: datetime) -> None:
         db.refresh(b)
         if result.rowcount == 1:
             _release_if_settled(db, b, now)
-    if rows:
+    if rows or held:
         db.commit()
 
 
@@ -552,6 +655,9 @@ def waive_charge(db: Session, cr: ChargeRequest, admin: User, now: datetime) -> 
         ledger.record_refund(db, b, sub, fee, payout, owner_id)
         b.extra_subtotal_cents -= sub
         b.extra_days = 0
+    elif cr.kind == "HORAS_EXTRAS":
+        ledger.record_refund(db, b, *cancellation.split(b, cr.amount_cents), owner_id)
+        b.extra_hours_cents, b.extra_hours_tenths = 0, 0
     else:
         ledger.waive_damage(db, b, cr.amount_cents, owner_id)
     _release_if_settled(db, b, now)
@@ -570,16 +676,22 @@ def _tell_both(b: Booking, subject: str, text: str) -> None:
         mail.send(person.email, subject, f"Olá, {person.name}.\n\n{text}\n\nDetalhes: {mail.link(f'/booking/{b.id}')}")
 
 
-def register_return(db: Session, b: Booking, user: User, items: list, returned_date: date | None, now: datetime) -> Booking:
+def register_return(
+    db: Session, b: Booking, user: User, items: list, returned_date: date | None, now: datetime, meter_end: float | None = None
+) -> Booking:
     _require_owner(b, user)
     if b.status != "EM_ANDAMENTO":
         raise _fail(status.HTTP_409_CONFLICT, "Só locações em andamento podem ter a devolução registrada.")
     damage_svc.validate_items(b, items)
     returned = returned_date or today_br(now)
     _check_return_date(b, returned, now)
+    reading = hours.check_return(b, meter_end, returned)
     amount = damage_svc.amount_for(b, [it.pct_bps for it in items])
     transition(db, b, ("EM_ANDAMENTO",), "CONCLUIDA" if amount == 0 else "DEVOLVIDA")
+    _drop_pending_extension(db, b)
     _apply_return(db, b, returned, now)
+    if reading is not None:
+        _apply_hours(db, b, reading, returned, now)
     damage_svc.replace_items(b, items)
     if amount == 0:
         _conclude(db, b, 0, "NENHUM", now)
@@ -621,6 +733,7 @@ def report_return(db: Session, b: Booking, user: User, reason: str, now: datetim
     if b.status != "EM_ANDAMENTO" or today_br(now) <= b.end_date:
         raise _fail(status.HTTP_409_CONFLICT, "Você pode informar a devolução após a data final, se o locador não a registrou.")
     transition(db, b, ("EM_ANDAMENTO",), "EM_DISPUTA", dispute_reason=f"Cliente informa devolução: {reason.strip()}")
+    _drop_pending_extension(db, b)
     db.commit()
     return b
 
@@ -681,16 +794,23 @@ def contest_charge(db: Session, b: Booking, user: User, reason: str, now: dateti
     return b
 
 
-def resolve_charge(db: Session, b: Booking, admin: User, uphold: bool, returned_date: date | None, now: datetime) -> Booking:
+def resolve_charge(
+    db: Session, b: Booking, admin: User, uphold: bool, returned_date: date | None, now: datetime, meter_end: float | None = None
+) -> Booking:
     require_neutral_admin(b, admin)
     if b.charge_contest != "ABERTA":
         raise _fail(status.HTTP_409_CONFLICT, "Não há contestação de cobrança aberta nesta locação.")
     no_show = b.cancelled_by == "NO_SHOW"
+    new_meter = hours.to_tenths(meter_end) if meter_end is not None else None
     if not uphold and not no_show:
-        if returned_date is None or not (b.start_date <= returned_date < (b.returned_date or b.start_date)):
+        date_ok = returned_date is not None and b.start_date <= returned_date < (b.returned_date or b.start_date)
+        meter_ok = (new_meter is not None and b.meter_end_tenths is not None
+                    and (b.meter_start_tenths or 0) <= new_meter < b.meter_end_tenths)
+        if (returned_date is not None and not date_ok) or (new_meter is not None and not meter_ok) or not (date_ok or meter_ok):
             raise _fail(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "Para reverter as diárias extras, informe a data real da devolução (antes da registrada pelo locador).",
+                "Para reverter, informe a data real da devolução (antes da registrada pelo locador) "
+                "ou a leitura correta do horímetro (menor que a registrada).",
             )
     # Atômico: decisão repetida ou concorrente não reembolsa duas vezes.
     result = db.execute(
@@ -707,10 +827,13 @@ def resolve_charge(db: Session, b: Booking, admin: User, uphold: bool, returned_
         if no_show:  # o cliente compareceu: devolve a primeira diária retida
             _refund_days(db, b, 1)
         else:
-            _correct_return_date(db, b, returned_date, now)  # type: ignore[arg-type]
+            if returned_date is not None:
+                _correct_return_date(db, b, returned_date, now)
+            if b.meter_end_tenths is not None and b.returned_date is not None:
+                _lower_hours(db, b, new_meter if new_meter is not None else b.meter_end_tenths, b.returned_date, now)
     _release_if_settled(db, b, now)
     db.commit()
-    what = "não comparecimento" if no_show else "diárias extras"
+    what = "não comparecimento" if no_show else ("horas extras" if b.extra_hours_tenths or meter_end is not None else "diárias extras")
     _tell_both(
         b, f"Contestação decidida: locação #{b.id}",
         f"A IronRent decidiu a contestação da cobrança de {what} na locação de {b.equipment.name}: "
@@ -743,7 +866,135 @@ def _correct_return_date(db: Session, b: Booking, returned: date, now: datetime)
     new_unused = max(0, (b.end_date - returned).days)
     if settings.refund_unused_days and new_unused > b.unused_days:
         days = new_unused - b.unused_days
-        _refund_days(db, b, days)
+        _refund_unused(db, b, days)
         b.unused_days = new_unused
         b.unused_refund_cents += engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps)[0]
     b.returned_date = returned
+
+
+# ---------- Prorrogação ----------
+
+
+def _pending_extension(db: Session, b: Booking) -> ChargeRequest | None:
+    return db.scalar(select(ChargeRequest).where(
+        ChargeRequest.booking_id == b.id, ChargeRequest.kind == "PRORROGACAO", ChargeRequest.status == "PENDENTE"
+    ))
+
+
+def _drop_pending_extension(db: Session, b: Booking) -> None:
+    """Máquina devolvida: a prorrogação que não foi paga perde o sentido. Se o pagamento chegar mesmo
+    assim, on_charge_paid devolve (cobrança CANCELADA)."""
+    cr = _pending_extension(db, b)
+    if cr is not None:
+        get_provider().cancel_charge(cr.payment_id or "")
+        cr.status, cr.payment_url = "CANCELADA", None
+
+
+def _extension_blocker(db: Session, eq: Equipment, b: Booking, new_end: date, now: datetime) -> str | None:
+    """Motivo para não prorrogar até new_end, ou None. Diz até quando dá, se der para algum dia."""
+    today = today_br(now)
+    first = max(b.end_date, today) + timedelta(days=1)
+    s, e = first.toordinal(), new_end.toordinal()
+    if s > e:
+        return None  # devolução atrasada: os dias já estão com o cliente
+    windows = availability.windows_of(eq)
+    spans = availability.occupying(db, eq.id, today, exclude_booking_id=b.id)
+    free = engine.free_units(eq.units, windows, spans, s, e)
+    blocked = next((i for i, f in enumerate(free) if f < b.units), None)
+    if blocked is None:
+        return None
+    day = date.fromordinal(s + blocked)
+    busy = engine.free_units(eq.units, windows, [], s + blocked, s + blocked)[0] >= b.units
+    reason = (f"A máquina já está reservada por outro cliente a partir de {day:%d/%m/%Y}." if busy
+              else f"O locador não liberou a máquina para {day:%d/%m/%Y}.")
+    if blocked:
+        reason += f" Dá para prorrogar até {day - timedelta(days=1):%d/%m/%Y}."
+    return reason
+
+
+def extend(db: Session, b: Booking, user: User, new_end: date, now: datetime) -> Booking:
+    """Cliente pede mais dias com a máquina na obra. Vaga conferida sob a mesma trava da reserva; o prazo
+    só muda com o pagamento, e enquanto ele não chega os dias ficam guardados por pre_reservation_minutes."""
+    _require_customer(b, user)
+    if b.status != "EM_ANDAMENTO":
+        raise _fail(status.HTTP_409_CONFLICT, "Só dá para prorrogar uma locação em andamento, com a máquina já retirada.")
+    if new_end <= b.end_date:
+        raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    f"A nova data de devolução precisa ser depois de {b.end_date:%d/%m/%Y}.")
+    if (new_end - b.start_date).days + 1 > MAX_RENTAL_DAYS:
+        raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Locações de até {MAX_RENTAL_DAYS} dias.")
+    availability.expire_stale(db, now)
+    with _booking_lock:
+        eq = db.scalar(select(Equipment).where(Equipment.id == b.equipment_id).with_for_update())
+        assert eq is not None
+        db.refresh(b)
+        if b.status != "EM_ANDAMENTO":
+            raise _fail(status.HTTP_409_CONFLICT, "Só dá para prorrogar uma locação em andamento, com a máquina já retirada.")
+        if _pending_extension(db, b) is not None:
+            raise _fail(status.HTTP_409_CONFLICT,
+                        "Já há uma prorrogação aguardando pagamento. Pague pelo link ou espere o prazo dela vencer.")
+        if not engine.fits(eq.units, availability.windows_of(eq), [], b.start_date.toordinal(), new_end.toordinal(), b.units):
+            raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        "A nova data está fora das datas que o locador liberou para esta máquina.")
+        blocker = _extension_blocker(db, eq, b, new_end, now)
+        if blocker:
+            raise _fail(status.HTTP_409_CONFLICT, blocker)
+        days = (new_end - b.end_date).days
+        sub = engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps)[0]
+        cr = _request_charge(db, b, "PRORROGACAO", sub, now, extend_to=new_end)
+        if cr.status == "PAGA" and not _apply_extension(db, b, cr):
+            db.rollback()
+            raise _fail(status.HTTP_409_CONFLICT, "O status desta locação mudou. Atualize a página e tente de novo.")
+        db.commit()
+    db.refresh(b)
+    if b.end_date == new_end:
+        _tell_both(b, f"Locação prorrogada: #{b.id}",
+                   f"A locação de {b.equipment.name} foi prorrogada até {new_end:%d/%m/%Y}.")
+    return b
+
+
+def _apply_extension(db: Session, b: Booking, cr: ChargeRequest) -> bool:
+    """Prorrogação paga: muda a data final, uma vez só. Falso se a locação já não está em andamento."""
+    days = cr.amount_cents // (b.daily_rate_cents * b.units)
+    old_end = cr.extend_to - timedelta(days=days)  # type: ignore[operator]
+    result = db.execute(
+        update(Booking)
+        .where(Booking.id == b.id, Booking.status == "EM_ANDAMENTO", Booking.end_date == old_end)
+        .values(end_date=cr.extend_to, extended_days=Booking.extended_days + days)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        return False
+    db.refresh(b)
+    ledger.record_rental_charge(db, b, *engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps), b.equipment.owner_id)
+    return True
+
+
+def _on_extension_paid(db: Session, b: Booking, cr: ChargeRequest, now: datetime) -> None:
+    """Webhook: a prorrogação foi paga. Paga depois do prazo, só vale se os dias ainda estiverem livres;
+    senão o dinheiro volta, como no pagamento atrasado da reserva."""
+    availability.expire_stale(db, now)
+    with _booking_lock:
+        eq = db.scalar(select(Equipment).where(Equipment.id == b.equipment_id).with_for_update())
+        assert eq is not None
+        db.refresh(cr)
+        if cr.status not in ("PENDENTE", "EXPIRADA"):
+            return  # outro evento do mesmo pagamento chegou antes
+        room = cr.status == "PENDENTE" or _extension_blocker(db, eq, b, cr.extend_to, now) is None  # type: ignore[arg-type]
+        if room and _apply_extension(db, b, cr):
+            cr.status, cr.paid_at, cr.payment_url = "PAGA", now, None
+            db.commit()
+            _tell_both(b, f"Locação prorrogada: #{b.id}",
+                       f"A locação de {b.equipment.name} foi prorrogada até {cr.extend_to:%d/%m/%Y}.")
+            return
+        result = get_provider().refund(cr.payment_id or "", cr.amount_cents)
+        if not result.ok:
+            db.rollback()
+            raise _fail(status.HTTP_502_BAD_GATEWAY, result.message)  # o gateway reenvia o evento depois
+        cr.status, cr.payment_url = "ESTORNADA", None
+        db.commit()
+    mail.send(
+        b.customer.email, f"Prorrogação devolvida: locação #{b.id}",
+        f"Olá, {b.customer.name}.\n\nO pagamento da prorrogação de {b.equipment.name} chegou depois do prazo, "
+        "e os dias já não estavam livres. Devolvemos o valor inteiro pelo mesmo meio de pagamento.",
+    )

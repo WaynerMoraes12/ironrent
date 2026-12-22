@@ -84,6 +84,12 @@ class Settings:
     charge_contest_hours: int = 72  # prazo do cliente para contestar não comparecimento ou diárias extras
     owner_cancel_penalty_bps: int = 1000  # locador que cancela locação paga: 10% do valor, para o cliente
     refund_unused_days: bool = True  # devolução antecipada devolve as diárias não usadas
+    # Cancelamento pelo cliente: com cancel_free_days dias ou mais até a retirada, devolve tudo; com
+    # cancel_late_days ou mais, retém cancel_mid_bps; mais perto, retém tudo. Nunca mais que cancel_cap_days diárias.
+    cancel_free_days: int = 7
+    cancel_late_days: int = 2
+    cancel_mid_bps: int = 5000
+    cancel_cap_days: int = 7
     max_calendar_days: int = 180
 
     # Limites de requisição: nome → (tentativas, janela em segundos).

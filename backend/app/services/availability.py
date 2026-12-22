@@ -8,7 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .. import engine
-from ..models import Booking, Equipment
+from ..models import Booking, ChargeRequest, Equipment
 
 ACTIVE_STATUSES = ("PRE_RESERVADA", "PAGA", "EM_ANDAMENTO")
 
@@ -18,6 +18,12 @@ def expire_stale(db: Session, now: datetime) -> int:
     result = db.execute(
         update(Booking)
         .where(Booking.status == "PRE_RESERVADA", Booking.expires_at < now)
+        .values(status="EXPIRADA")
+    )
+    # Prorrogação não paga no prazo: os dias guardados voltam a ficar livres.
+    db.execute(
+        update(ChargeRequest)
+        .where(ChargeRequest.kind == "PRORROGACAO", ChargeRequest.status == "PENDENTE", ChargeRequest.expires_at < now)
         .values(status="EXPIRADA")
     )
     db.commit()
@@ -33,6 +39,19 @@ def occupying(db: Session, equipment_id: int, today: date, exclude_booking_id: i
     for b in db.scalars(q):
         end = max(b.end_date, today) if b.status == "EM_ANDAMENTO" else b.end_date
         spans.append((b.start_date.toordinal(), end.toordinal(), b.units))
+    # Prorrogação aguardando pagamento guarda os dias seguintes ao fim da locação.
+    q = (
+        select(Booking.end_date, ChargeRequest.extend_to, Booking.units)
+        .join(Booking, ChargeRequest.booking_id == Booking.id)
+        .where(Booking.equipment_id == equipment_id, Booking.status == "EM_ANDAMENTO",
+               ChargeRequest.kind == "PRORROGACAO", ChargeRequest.status == "PENDENTE")
+    )
+    if exclude_booking_id is not None:
+        q = q.where(Booking.id != exclude_booking_id)
+    for end, extend_to, units in db.execute(q):
+        first = max(end, today).toordinal() + 1
+        if first <= extend_to.toordinal():
+            spans.append((first, extend_to.toordinal(), units))
     return spans
 
 
