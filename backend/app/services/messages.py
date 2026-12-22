@@ -12,12 +12,13 @@ from sqlalchemy.orm import Session
 from .. import mail
 from ..models import Booking, BookingMessage, Equipment, User
 from ..timeutil import today_br
-from .contacts import HIDDEN, mask_contacts  # noqa: F401 - HIDDEN reexportado
+from .contacts import HIDDEN, mask_contacts, mask_split  # noqa: F401 - HIDDEN reexportado
 from .reviews import public_name
 
 # Pago (ou depois): os dois lados podem trocar contato.
 PAID = ("PAGA", "EM_ANDAMENTO", "DEVOLVIDA", "EM_DISPUTA", "CONCLUIDA")
 CLOSE_AFTER_DAYS = 30
+SPLIT_WINDOW = timedelta(minutes=15)  # número dividido: só junta com a mensagem anterior recente de quem escreve
 
 
 def contacts_open(b: Booking) -> bool:
@@ -65,6 +66,15 @@ def send(db: Session, b: Booking, user: User, body: str, now: datetime) -> Booki
     masked = False
     if not contacts_open(b):
         text, masked = mask_contacts(text)
+        previous = db.scalar(
+            select(BookingMessage.body).where(
+                BookingMessage.booking_id == b.id, BookingMessage.sender_id == user.id,
+                BookingMessage.created_at >= now - SPLIT_WINDOW,
+            ).order_by(BookingMessage.id.desc()).limit(1)
+        )
+        if previous:  # metade do número na mensagem anterior, o resto nesta
+            text, split = mask_split(previous, text)
+            masked = masked or split
     recipient = b.customer if role == "owner" else b.equipment.owner
     waiting = db.scalar(
         select(func.count(BookingMessage.id)).where(

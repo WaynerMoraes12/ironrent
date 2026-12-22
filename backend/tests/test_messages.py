@@ -129,6 +129,11 @@ from app.services.messages import mask_contacts  # noqa: E402
     "Unidades 1, 2, 3, 4, 5, 6, 7 e 8",
     "Rua das Pedras, 120, sala 4, bloco 2",
     "Placa ABC1D23, chassi 9BWZZZ377VT004251",
+    "Chego às duas e meia com uma máquina e dois operadores",
+    "Preciso de três unidades por cinco dias, de um a seis de março",
+    "Pode ser às 7h, sete e meia no máximo",
+    "Manda foto do horímetro @ 8h",
+    "O valor é R$ 850 por dia, e-mail com a nota depois",
 ])
 def test_ordinary_numbers_are_kept(text):
     assert mask_contacts(text) == (text, False)
@@ -152,6 +157,14 @@ def test_ordinary_numbers_are_kept(text):
     "11.987.654.321",
     "11/98/7654/321",
     "11 98765 4321 e 2027-03-10",
+    "onze nove oito sete seis cinco quatro três dois um",
+    "Onze, nove, oito, sete, meia, cinco, quatro, três, dois, um",
+    "11 nove oito sete 6 5 quatro 3 2 1",
+    "zero onze nove oito 7 6 5 4 3 2 1",
+    "me segue no insta @obras.joao987",
+    "segue lá: @obrasjoao987",
+    "instagram.com/obras.joao987",
+    "t.me/obrasjoao987",
 ])
 def test_contact_attempts_are_hidden(text):
     masked, changed = mask_contacts(text)
@@ -162,3 +175,42 @@ def test_contact_attempts_are_hidden(text):
 def test_text_with_control_characters_does_not_break_masking():
     masked, changed = mask_contacts("\x000\x00 e \x005\x00 liga 11 98765-4321")
     assert changed and "98765" not in masked
+
+
+def test_phone_split_across_two_messages_is_hidden(client, owner, customer, eq):
+    """Drible comum: metade do número numa mensagem, o resto na seguinte."""
+    bid = book(client, customer, eq["id"]).json()["id"]
+    first = send(client, customer, bid, "Meu zap é 11 98765").json()
+    second = send(client, customer, bid, "4321").json()
+    assert "98765" in first["body"]  # sozinho, ainda não é um telefone
+    assert "4321" not in second["body"] and second["masked"] is True
+
+
+def test_numbers_in_a_row_that_are_not_a_phone_stay(client, owner, customer, eq):
+    bid = book(client, customer, eq["id"]).json()["id"]
+    send(client, customer, bid, "A diária fica R$ 850")
+    r = send(client, customer, bid, "E são 300 km até a obra").json()
+    assert "300" in r["body"] and r["masked"] is False
+    send(client, customer, bid, "Entrega dia 10/03/2027")
+    r = send(client, customer, bid, "Obra 4512 do condomínio").json()
+    assert "4512" in r["body"]
+
+
+def test_split_phone_flows_after_payment(client, owner, customer, eq):
+    b = paid_booking(client, customer, eq["id"])
+    send(client, owner, b["id"], "Meu celular 11 98765")
+    r = send(client, owner, b["id"], "4321").json()
+    assert r["body"] == "4321" and r["masked"] is False
+
+
+def test_other_side_in_between_still_counts_as_a_split(client, clock, owner, customer, eq):
+    """Só conta a mensagem anterior de quem escreve, e só se for recente (15 minutos)."""
+    from datetime import timedelta
+
+    bid = book(client, customer, eq["id"]).json()["id"]
+    send(client, customer, bid, "Anota aí: 11 98765")
+    send(client, owner, bid, "Pode mandar")
+    assert "4321" not in send(client, customer, bid, "4321").json()["body"]
+    send(client, customer, bid, "Chamado 11 98765")
+    clock.now = clock.now + timedelta(minutes=20)
+    assert "4321" in send(client, customer, bid, "Protocolo 4321").json()["body"]
