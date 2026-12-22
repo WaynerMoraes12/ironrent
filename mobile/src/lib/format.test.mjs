@@ -35,3 +35,11 @@ test('distância por extenso para a linha da cidade', async () => {
   assert.equal(distanceText(35.4), 'a 35 km');
   assert.equal(distanceText(null), null);
 });
+
+test('hoje é o dia em Brasília, como no servidor, qualquer que seja o fuso do aparelho', async () => {
+  const { today } = await import('./format.ts');
+  // 22h de 10/03 em Brasília já é 11/03 em UTC (e em Lisboa): a retirada de "hoje" continua sendo 10/03.
+  assert.equal(today(new Date('2027-03-11T01:00:00Z')), '2027-03-10');
+  assert.equal(today(new Date('2027-03-11T03:00:00Z')), '2027-03-11');
+  assert.equal(today(new Date('2027-01-01T02:59:00Z')), '2026-12-31');
+});

@@ -63,7 +63,18 @@ export const addDays = (iso: string, n: number) => {
   return toISODate(d);
 };
 
-export const today = () => toISODate(new Date());
+/** O dia de hoje em Brasília (o mesmo do servidor), mesmo com o aparelho em outro fuso. */
+export const today = (now: Date = new Date()) => {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(now)
+      .reduce<Record<string, string>>((acc, p) => ({ ...acc, [p.type]: p.value }), {});
+    if (parts.year && parts.month && parts.day) return `${parts.year}-${parts.month}-${parts.day}`;
+  } catch {
+    // motor sem fusos horários: cai no cálculo abaixo
+  }
+  return new Date(now.getTime() - 3 * 3600_000).toISOString().slice(0, 10); // Brasília não tem horário de verão desde 2019
+};
 
 export const shortDate = (iso: string) => {
   const d = parseISODate(iso);
