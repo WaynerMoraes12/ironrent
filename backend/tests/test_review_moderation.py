@@ -105,3 +105,24 @@ def test_team_gets_an_email_when_a_review_is_reported(client, clock, owner, cust
     assert [m.to for m in outbox] == ["moderacao@ironrent.com.br"]
     assert "denúncia" in outbox[0].subject.lower()
     assert "Avaliou a máquina errada" in outbox[0].text
+
+
+def test_report_arriving_while_the_team_hides_does_not_reopen_later(client, clock, owner, customer, admin, eq, db_sessionmaker):
+    """A denúncia leu a avaliação ainda no ar; a moderação escondeu nesse meio-tempo."""
+    import pytest
+    from fastapi import HTTPException
+
+    from app.models import Review, User
+    from app.services import reviews as svc
+
+    rid = _reviewed(client, clock, owner, customer, eq)
+    with db_sessionmaker() as s:
+        stale = s.get(Review, rid)
+        user = s.get(User, owner["_id"])
+        assert stale.hidden_at is None
+        client.post(f"/admin/reviews/{rid}/hide", json={"reason": "Linguagem ofensiva"}, headers=auth(admin))
+        with pytest.raises(HTTPException) as err:
+            svc.report(s, stale, user, "Ofensa", clock.now)
+        assert err.value.status_code == 409
+    client.post(f"/admin/reviews/{rid}/show", headers=auth(admin))
+    assert _queue(client, admin) == []

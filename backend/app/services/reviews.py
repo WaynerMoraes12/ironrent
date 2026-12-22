@@ -130,12 +130,15 @@ def report(db: Session, review: Review, user: User, reason: str, now: datetime) 
     if review.hidden_at is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Esta avaliação já está escondida.")
     done = db.execute(
-        update(Review).where(Review.id == review.id, Review.reported_at.is_(None))
+        update(Review).where(Review.id == review.id, Review.reported_at.is_(None), Review.hidden_at.is_(None))
         .values(reported_at=now, report_reason=reason.strip())
     ).rowcount
-    if not done:
+    if not done:  # outra denúncia, ou a moderação escondeu nesse meio-tempo
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Esta avaliação já foi denunciada. A moderação responde por e-mail.")
+        db.refresh(review)
+        if review.hidden_at is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Esta avaliação já está escondida.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta avaliação já foi denunciada. A moderação analisa e decide.")
     db.commit()
     db.refresh(review)
     log.info("avaliação %s denunciada pelo locador %s", review.id, user.id)

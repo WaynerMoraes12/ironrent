@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+from ..br import valid_cnpj, valid_cpf
+
 HIDDEN = "[contato liberado depois do pagamento]"
 
 _LINK = re.compile(
@@ -25,7 +27,7 @@ _EMAIL = re.compile(
 )
 # Corrida de dígitos com separadores que alguém usaria para disfarçar um telefone. Vírgula seguida de
 # espaço quebra a corrida, para listas ("1, 2, 3") não somarem dígitos.
-_RUN = re.compile(r"\+?\d(?:(?:[\s().\-/_|]|,(?!\s)){0,3}\d)+")
+_RUN = re.compile(r"\+?\d(?:(?:[\s().\-/_|]|,(?!\s)){0,5}\d)+")
 _MIN_DIGITS = 8  # o menor telefone brasileiro sem DDD
 
 # Corridas inteiras que não são contato, mesmo com 8 dígitos ou mais. A corrida toda precisa ter
@@ -36,6 +38,19 @@ _SAFE = re.compile(
     rf"|{_DAY}([-./]){_MONTH}\1{_YEAR}"  # 10/03/2027, 10-03-2027, 10.03.2027
     r"|\d{5}-\d{3}|\d{2}\.\d{3}-\d{3}"  # CEP
     r"|\d{1,3}(?:\.\d{3})+,\d{2}"  # valor com centavos: 15.000.000,00
+)
+# Pedaços que não são contato dentro de uma corrida maior: "10/03 - 15/03", "10/03/2027 14h",
+# "Av. Brasil 1500 01310-100". Tira os pedaços; se o que sobra ainda tem um telefone, esconde.
+# CPF e CNPJ só contam com dígito verificador certo (um telefone no formato de CPF quase nunca bate).
+_SAFE_PIECE = re.compile(
+    r"(?<!\d)(?:"
+    r"(?P<doc>\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})"  # CNPJ, CPF
+    rf"|(?:19|20)\d{{2}}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
+    rf"|{_DAY}(?P<sep>[-./]){_MONTH}(?P=sep){_YEAR}"
+    r"|\d{1,3}(?:\.\d{3})+,\d{2}"
+    r"|\d{5}-\d{3}|\d{2}\.\d{3}-\d{3}"
+    rf"|{_DAY}/{_MONTH}"  # 10/03
+    r")(?!\d)"
 )
 # Número por extenso, ditado de um em um ou de dois em dois ("noventa e oito"). Só esconde a sequência
 # com 8 dígitos ou mais e pelo menos uma palavra: "duas e meia" ou "três unidades" ficam.
@@ -72,9 +87,28 @@ _CURRENCY_BEFORE = re.compile(r"R\$\s*$")
 
 def _keep(run: re.Match, text: str) -> bool:
     value = run.group()
-    if sum(c.isdigit() for c in value) < _MIN_DIGITS or _SAFE.fullmatch(value):
+    if _digits(value) < _MIN_DIGITS or _SAFE.fullmatch(value) or _is_money(value, text[: run.start()]):
         return True
-    return bool(_MONEY.fullmatch(value) and _CURRENCY_BEFORE.search(text[: run.start()]))
+    rest, last = [], 0
+    for piece in _SAFE_PIECE.finditer(value):
+        if piece.group("doc") and not (valid_cpf(piece.group()) or valid_cnpj(piece.group())):
+            continue
+        rest.append(value[last:piece.start()])
+        last = piece.end()
+    rest.append(value[last:])
+    return all(_digits(part) < _MIN_DIGITS for part in rest)
+
+
+def _digits(text: str) -> int:
+    return sum(c.isdigit() for c in text)
+
+
+def _is_money(value: str, before: str) -> bool:
+    """Valor logo depois de "R$". Valor grande sem centavos precisa ser redondo ("R$ 15.000.000"):
+    senão "R$ 11.987.654.321" passaria um telefone."""
+    if not (_MONEY.fullmatch(value) and _CURRENCY_BEFORE.search(before)):
+        return False
+    return "," in value or _digits(value) < _MIN_DIGITS or value.endswith(".000")
 
 
 def mask_contacts(text: str) -> tuple[str, bool]:
@@ -89,32 +123,26 @@ def mask_contacts(text: str) -> tuple[str, bool]:
 
 # --- número dividido em duas mensagens ---
 _SPLIT_MIN_PART = 4  # cada metade com 4 dígitos ou mais ("98765" + "4321")
+_SPLIT_MIN_LONGEST = 5  # e uma delas com 5 ou mais: "Horímetro em 1500" + "3200 horas" fica
 
 
-def _suspect_runs(text: str) -> list[re.Match]:
-    """Corridas de dígitos que podem ser pedaço de telefone (não são data, CEP nem valor)."""
-    return [
-        m for m in _RUN.finditer(text)
-        if sum(c.isdigit() for c in m.group()) >= _SPLIT_MIN_PART and not _SAFE.fullmatch(m.group())
-        and not (_MONEY.fullmatch(m.group()) and _CURRENCY_BEFORE.search(text[: m.start()]))
-    ]
+def _suspect(run: re.Match, text: str) -> bool:
+    """Pode ser pedaço de telefone: 4 dígitos ou mais e não é data, CEP nem valor."""
+    value = run.group()
+    return _digits(value) >= _SPLIT_MIN_PART and not _SAFE.fullmatch(value) and not _is_money(value, text[: run.start()])
 
 
 def mask_split(previous: str, text: str) -> tuple[str, bool]:
-    """Esconde em ``text`` o pedaço que, junto do fim da mensagem anterior, forma um telefone."""
-    tail = _suspect_runs(previous)
-    if not tail:
+    """Esconde o começo de ``text`` quando ele completa um telefone deixado no fim da mensagem anterior.
+
+    Só junta o número que fecha a mensagem anterior com o que abre esta ("Meu zap é 11 98765" e
+    depois "4321"); números no meio do texto, como "Rua Sete de Setembro, 1500" e depois "a partir
+    de 2027", ficam."""
+    tail = [m for m in _RUN.finditer(previous) if not previous[m.end():].strip(" .!?;:")]
+    head = next((m for m in _RUN.finditer(text) if not text[: m.start()].strip()), None)
+    if not tail or head is None or not _suspect(tail[-1], previous) or not _suspect(head, text):
         return text, False
-    before = sum(c.isdigit() for c in tail[-1].group())
-    changed = False
-
-    def sub(m: re.Match) -> str:
-        nonlocal changed
-        if m.span() in spans and before + sum(c.isdigit() for c in m.group()) >= _MIN_DIGITS:
-            changed = True
-            return HIDDEN
-        return m.group()
-
-    spans = {r.span() for r in _suspect_runs(text)}
-    out = _RUN.sub(sub, text)
-    return out, changed
+    a, b = _digits(tail[-1].group()), _digits(head.group())
+    if a + b < _MIN_DIGITS or max(a, b) < _SPLIT_MIN_LONGEST:
+        return text, False
+    return text[: head.start()] + HIDDEN + text[head.end():], True

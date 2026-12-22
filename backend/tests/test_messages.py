@@ -134,6 +134,12 @@ from app.services.messages import mask_contacts  # noqa: E402
     "Pode ser às 7h, sete e meia no máximo",
     "Manda foto do horímetro @ 8h",
     "O valor é R$ 850 por dia, e-mail com a nota depois",
+    "Retiro 10/03 - 15/03",
+    "De 10/03/2027 - 12/03/2027",
+    "Entrega 10/03/2027 14h",
+    "Av Brasil 1500 01310-100",
+    "CNPJ 11.222.333/0001-81 para a nota",
+    "CPF 529.982.247-25",
 ])
 def test_ordinary_numbers_are_kept(text):
     assert mask_contacts(text) == (text, False)
@@ -165,6 +171,10 @@ def test_ordinary_numbers_are_kept(text):
     "segue lá: @obrasjoao987",
     "instagram.com/obras.joao987",
     "t.me/obrasjoao987",
+    "R$ 11.987.654.321",
+    "11 -- 98765 -- 4321",
+    "CPF 119.876.543-21",
+    "98765-4321 01310-100",
 ])
 def test_contact_attempts_are_hidden(text):
     masked, changed = mask_contacts(text)
@@ -194,6 +204,14 @@ def test_numbers_in_a_row_that_are_not_a_phone_stay(client, owner, customer, eq)
     send(client, customer, bid, "Entrega dia 10/03/2027")
     r = send(client, customer, bid, "Obra 4512 do condomínio").json()
     assert "4512" in r["body"]
+
+
+def test_split_check_leaves_addresses_years_and_hour_meters(client, owner, customer, eq):
+    bid = book(client, customer, eq["id"]).json()["id"]
+    send(client, customer, bid, "Rua Sete de Setembro, 1500")
+    assert "2027" in send(client, customer, bid, "Preciso a partir de 2027").json()["body"]
+    send(client, customer, bid, "Horímetro em 1500")
+    assert "3200" in send(client, customer, bid, "3200 horas no total").json()["body"]
 
 
 def test_split_phone_flows_after_payment(client, owner, customer, eq):
