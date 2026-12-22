@@ -277,10 +277,15 @@ class Review(Base):
     owner_reply_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     hidden_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     hidden_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # denúncia do locador: aberta até a moderação manter ou esconder (report_closed_at)
+    reported_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    report_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    report_closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
     equipment: Mapped[Equipment] = relationship()
     author: Mapped[User] = relationship(foreign_keys=[author_id])
+    owner: Mapped[User] = relationship(foreign_keys=[owner_id])
 
 
 class BookingMessage(Base):

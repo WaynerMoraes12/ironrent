@@ -2,15 +2,7 @@
 
 export type SizeClass = 'PEQUENO' | 'MEDIO' | 'GRANDE';
 export type EquipmentStatus = 'EM_ANALISE' | 'APROVADO' | 'REPROVADO';
-export type BookingStatus =
-  | 'PRE_RESERVADA'
-  | 'PAGA'
-  | 'EM_ANDAMENTO'
-  | 'DEVOLVIDA'
-  | 'EM_DISPUTA'
-  | 'CONCLUIDA'
-  | 'CANCELADA'
-  | 'EXPIRADA';
+export type BookingStatus = 'PRE_RESERVADA' | 'PAGA' | 'EM_ANDAMENTO' | 'DEVOLVIDA' | 'EM_DISPUTA' | 'CONCLUIDA' | 'CANCELADA' | 'EXPIRADA';
 export type DamageStatus = 'NENHUM' | 'PENDENTE' | 'ACEITO' | 'CONTESTADO' | 'DECIDIDO';
 export type MediaKind = 'VIDEO' | 'DOCUMENTO';
 /** FUNDO_BRANCO: fundo trocado e luz/cor ajustadas. AJUSTADA: só luz/cor (recorte não ficou confiável). */
@@ -274,6 +266,18 @@ export interface Review {
   hidden: boolean;
   created_at: string;
 }
+
+/** O que a moderação vê de uma avaliação: quem foi avaliado, a denúncia e por que foi escondida. */
+export interface AdminReview extends Review {
+  owner_id: number;
+  owner_name: string;
+  hidden_reason: string | null;
+  reported_at: string | null;
+  report_reason: string | null;
+  report_closed_at: string | null;
+}
+
+export type ReviewModerationView = 'denunciadas' | 'recentes' | 'escondidas';
 
 export interface Message {
   id: number;

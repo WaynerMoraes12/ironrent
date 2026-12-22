@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import mail
+from ..config import settings
 from .contacts import mask_contacts
 from ..models import Booking, Equipment, Review, User
+
+log = logging.getLogger("app.reviews")
 
 REVIEW_DAYS = 60
 # A máquina voltou: devolvida (com ou sem laudo de dano), em disputa do laudo ou encerrada.
@@ -86,7 +90,9 @@ def reply(db: Session, review: Review, user: User, text: str, now: datetime) -> 
 def hide(db: Session, review: Review, reason: str, now: datetime) -> Review:
     done = db.execute(
         update(Review).where(Review.id == review.id, Review.hidden_at.is_(None))
-        .values(hidden_at=now, hidden_reason=reason.strip())
+        .values(hidden_at=now, hidden_reason=reason.strip(),
+                report_closed_at=case((Review.reported_at.is_not(None), func.coalesce(Review.report_closed_at, now)),
+                                      else_=None))
     ).rowcount
     if not done:
         db.rollback()
@@ -98,6 +104,78 @@ def hide(db: Session, review: Review, reason: str, now: datetime) -> Review:
     db.commit()
     db.refresh(review)
     return review
+
+
+def show(db: Session, review: Review) -> Review:
+    """Desfaz o esconder (moderação errou): a nota volta a contar na média."""
+    done = db.execute(
+        update(Review).where(Review.id == review.id, Review.hidden_at.is_not(None)).values(hidden_at=None, hidden_reason=None)
+    ).rowcount
+    if not done:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta avaliação não está escondida.")
+    db.execute(
+        update(Equipment).where(Equipment.id == review.equipment_id)
+        .values(rating_sum=Equipment.rating_sum + review.rating, rating_count=Equipment.rating_count + 1)
+    )
+    db.commit()
+    db.refresh(review)
+    return review
+
+
+def report(db: Session, review: Review, user: User, reason: str, now: datetime) -> Review:
+    """O locador não apaga avaliação: denuncia, e a moderação decide. Uma denúncia por avaliação."""
+    if review.owner_id != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só o locador da máquina pode denunciar esta avaliação.")
+    if review.hidden_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta avaliação já está escondida.")
+    done = db.execute(
+        update(Review).where(Review.id == review.id, Review.reported_at.is_(None))
+        .values(reported_at=now, report_reason=reason.strip())
+    ).rowcount
+    if not done:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Esta avaliação já foi denunciada. A moderação responde por e-mail.")
+    db.commit()
+    db.refresh(review)
+    log.info("avaliação %s denunciada pelo locador %s", review.id, user.id)
+    if settings.admin_email:
+        mail.send(
+            settings.admin_email, f"Denúncia de avaliação: {review.equipment.name}",
+            f"O locador {user.name} denunciou a avaliação #{review.id} ({review.rating} de 5).\n\n"
+            f"Avaliação: {review.comment}\n\nMotivo da denúncia: {review.report_reason}\n\n"
+            f"Decida em {mail.link('/admin')}",
+        )
+    return review
+
+
+def keep(db: Session, review: Review, now: datetime) -> Review:
+    """A moderação leu a denúncia e mantém a avaliação no ar."""
+    done = db.execute(
+        update(Review).where(Review.id == review.id, Review.reported_at.is_not(None), Review.report_closed_at.is_(None))
+        .values(report_closed_at=now)
+    ).rowcount
+    if not done:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Não há denúncia aberta nesta avaliação.")
+    db.commit()
+    db.refresh(review)
+    return review
+
+
+MODERATION_VIEWS = ("denunciadas", "recentes", "escondidas")
+
+
+def for_moderation(db: Session, view: str, limit: int = 100) -> list[Review]:
+    stmt = select(Review)
+    if view == "denunciadas":  # a mais antiga primeiro: quem denunciou antes espera menos
+        stmt = stmt.where(Review.reported_at.is_not(None), Review.report_closed_at.is_(None), Review.hidden_at.is_(None))
+        stmt = stmt.order_by(Review.reported_at, Review.id)
+    elif view == "escondidas":
+        stmt = stmt.where(Review.hidden_at.is_not(None)).order_by(Review.hidden_at.desc(), Review.id.desc())
+    else:
+        stmt = stmt.order_by(Review.created_at.desc(), Review.id.desc())
+    return list(db.scalars(stmt.limit(limit)))
 
 
 def visible(db: Session, *where, limit: int = 50) -> list[Review]:

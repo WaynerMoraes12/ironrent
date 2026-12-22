@@ -10,9 +10,10 @@ import { LeadsPanel } from '@/components/admin/LeadsPanel';
 import { MoneyPanel } from '@/components/admin/MoneyPanel';
 import { PhotoReviewCard } from '@/components/admin/PhotoReviewCard';
 import { ReviewCard } from '@/components/admin/ReviewCard';
+import { ReviewModerationPanel } from '@/components/admin/ReviewModerationPanel';
 import { Card, Choice, Empty, ErrorText, Loading, Notice, PageTitle, RequireAuth, Screen } from '@/components/ui';
 
-type View = 'fila' | 'fotos' | 'disputas' | 'dinheiro' | 'contatos';
+type View = 'fila' | 'fotos' | 'disputas' | 'avaliacoes' | 'dinheiro' | 'contatos';
 
 export default function AdminTab() {
   return (
@@ -28,16 +29,18 @@ function Inner() {
   const [queue, setQueue] = useState<Equipment[] | null>(null);
   const [disputes, setDisputes] = useState<Booking[] | null>(null);
   const [photos, setPhotos] = useState<AdminPhoto[] | null>(null);
+  const [reported, setReported] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!user?.is_admin) return;
-    Promise.all([api.adminQueue(), api.disputes(), api.pendingPhotos()])
-      .then(([q, d, p]) => {
+    Promise.all([api.adminQueue(), api.disputes(), api.pendingPhotos(), api.moderationReviews('denunciadas')])
+      .then(([q, d, p, r]) => {
         setQueue(q);
         setDisputes(d);
         setPhotos(p);
+        setReported(r.length);
       })
       .catch((e) => setError((e as Error).message));
   }, [user?.is_admin]);
@@ -65,7 +68,10 @@ function Inner() {
 
   return (
     <Screen maxWidth={960}>
-      <PageTitle title="Moderação" subtitle="Anúncios, fotos, disputas, dinheiro parado e contatos que chegaram pelo site." />
+      <PageTitle
+        title="Moderação"
+        subtitle="Anúncios, fotos, disputas, avaliações denunciadas, dinheiro parado e contatos que chegaram pelo site."
+      />
       <Choice<View>
         value={view}
         onChange={(v) => {
@@ -76,6 +82,7 @@ function Inner() {
           { value: 'fila', label: `Anúncios em análise (${queue.length})` },
           { value: 'fotos', label: `Fotos novas (${photos.length})` },
           { value: 'disputas', label: `Disputas (${disputes.length})` },
+          { value: 'avaliacoes', label: `Avaliações (${reported ?? 0})` },
           { value: 'dinheiro', label: 'Dinheiro travado' },
           { value: 'contatos', label: 'Contatos do site' },
         ]}
@@ -85,6 +92,8 @@ function Inner() {
 
       {view === 'contatos' ? (
         <LeadsPanel />
+      ) : view === 'avaliacoes' ? (
+        <ReviewModerationPanel onDone={done} />
       ) : view === 'dinheiro' ? (
         <MoneyPanel onDone={setMessage} />
       ) : view === 'fila' ? (

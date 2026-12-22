@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { attachFile, type UploadContext, type UploadKind } from '@/lib/upload';
 
 import type {
+  AdminReview,
   AdminCharge,
   AdminPayout,
   AdminPhoto,
@@ -24,6 +25,7 @@ import type {
   PickedFile,
   Profile,
   Review,
+  ReviewModerationView,
   SearchResult,
   SiteConfig,
   Term,
@@ -153,8 +155,7 @@ export const api = {
   resetPassword: (resetToken: string, password: string) => request<void>('POST', '/auth/reset', { token: resetToken, password }),
   withdrawals: () => request<Payout[]>('GET', '/me/withdrawals'),
   /** key: Idempotency-Key. Repetir o pedido com a mesma chave (rede caiu) não saca duas vezes. */
-  withdraw: (amount_cents: number, key?: string) =>
-    request<Payout>('POST', '/me/withdrawals', { amount_cents }, undefined, idem(key)),
+  withdraw: (amount_cents: number, key?: string) => request<Payout>('POST', '/me/withdrawals', { amount_cents }, undefined, idem(key)),
 
   // site
   config: () => request<SiteConfig>('GET', '/config'),
@@ -206,7 +207,13 @@ export const api = {
 
   // cliente
   book: (equipment_id: number, start_date: string, end_date: string, units: number, term_version: string, key?: string) =>
-    request<Booking>('POST', '/bookings', { equipment_id, start_date, end_date, units, accept_terms: true, term_version }, undefined, idem(key)),
+    request<Booking>(
+      'POST',
+      '/bookings',
+      { equipment_id, start_date, end_date, units, accept_terms: true, term_version },
+      undefined,
+      idem(key),
+    ),
   pay: (id: number, method: 'PIX' | 'CARTAO', card_number?: string, key?: string) =>
     request<Booking>('POST', `/bookings/${id}/pay`, { method, card_number }, undefined, idem(key)),
   myBookings: () => request<Booking[]>('GET', '/bookings/mine'),
@@ -223,7 +230,11 @@ export const api = {
   replyReview: (reviewId: number, text: string) => request<Review>('POST', `/reviews/${reviewId}/reply`, { text }),
   equipmentReviews: (id: number) => request<Review[]>('GET', `/equipments/${id}/reviews`),
   ownerProfile: (id: number) => request<OwnerProfile>('GET', `/owners/${id}`),
+  reportReview: (reviewId: number, reason: string) => request<Review>('POST', `/reviews/${reviewId}/report`, { reason }),
   hideReview: (reviewId: number, reason: string) => request<Review>('POST', `/admin/reviews/${reviewId}/hide`, { reason }),
+  moderationReviews: (view: ReviewModerationView) => request<AdminReview[]>('GET', `/admin/reviews${qs({ view })}`),
+  keepReview: (reviewId: number) => request<AdminReview>('POST', `/admin/reviews/${reviewId}/keep`),
+  showReview: (reviewId: number) => request<AdminReview>('POST', `/admin/reviews/${reviewId}/show`),
 
   // admin
   adminQueue: (status = 'EM_ANALISE') => request<Equipment[]>('GET', `/admin/equipments${qs({ status })}`),
@@ -239,8 +250,7 @@ export const api = {
   pendingCharges: () => request<AdminCharge[]>('GET', '/admin/charges'),
   waiveCharge: (id: number) => request<Booking>('POST', `/admin/charges/${id}/waive`),
   stuckPayouts: () => request<AdminPayout[]>('GET', '/admin/payouts'),
-  settlePayout: (id: number, done: boolean, reason?: string) =>
-    request<Payout>('POST', `/admin/payouts/${id}/settle`, { done, reason }),
+  settlePayout: (id: number, done: boolean, reason?: string) => request<Payout>('POST', `/admin/payouts/${id}/settle`, { done, reason }),
   leads: (p: { kind?: LeadKind; status?: LeadStatus }) => request<Lead[]>('GET', `/admin/leads${qs(p)}`),
   setLeadStatus: (id: number, status: LeadStatus) => request<Lead>('PATCH', `/admin/leads/${id}`, { status }),
   /** CSV dos contatos (com o token, pois a rota é da moderação) */

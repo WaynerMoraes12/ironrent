@@ -411,6 +411,17 @@ class ReviewOut(BaseModel):
     created_at: datetime
 
 
+class AdminReviewOut(ReviewOut):
+    """O que a moderação vê: quem foi avaliado, a denúncia e por que foi escondida."""
+
+    owner_id: int
+    owner_name: str
+    hidden_reason: str | None
+    reported_at: datetime | None
+    report_reason: str | None
+    report_closed_at: datetime | None
+
+
 class OwnerProfile(BaseModel):
     id: int
     name: str

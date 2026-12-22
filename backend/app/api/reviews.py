@@ -8,9 +8,9 @@ from sqlalchemy.orm import Session
 
 from ..deps import current_user, get_db, get_now, require_admin
 from ..models import Booking, Equipment, Review, User
-from ..presenters import equipment_out, review_out
+from ..presenters import admin_review_out, equipment_out, review_out
 from ..ratelimit import by_user
-from ..schemas import OwnerProfile, ReasonIn, ReplyIn, ReviewIn, ReviewOut
+from ..schemas import AdminReviewOut, OwnerProfile, ReasonIn, ReplyIn, ReviewIn, ReviewOut
 from ..services import reviews as svc
 from ..services.booking import get_visible
 
@@ -38,6 +38,29 @@ def create_review(booking_id: int, data: ReviewIn, user: User = Depends(current_
 def reply_review(review_id: int, data: ReplyIn, user: User = Depends(current_user), db: Session = Depends(get_db),
                  now: datetime = Depends(get_now)):
     return review_out(svc.reply(db, _review(db, review_id), user, data.text, now))
+
+
+@router.post("/reviews/{review_id}/report", response_model=ReviewOut, dependencies=[Depends(by_user("review"))])
+def report_review(review_id: int, data: ReasonIn, user: User = Depends(current_user), db: Session = Depends(get_db),
+                  now: datetime = Depends(get_now)):
+    return review_out(svc.report(db, _review(db, review_id), user, data.reason, now))
+
+
+@router.get("/admin/reviews", response_model=list[AdminReviewOut])
+def moderation_list(view: str = Query(default="denunciadas", pattern="^(" + "|".join(svc.MODERATION_VIEWS) + ")$"),
+                    _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return [admin_review_out(r) for r in svc.for_moderation(db, view)]
+
+
+@router.post("/admin/reviews/{review_id}/keep", response_model=AdminReviewOut)
+def keep_review(review_id: int, _admin: User = Depends(require_admin), db: Session = Depends(get_db),
+                now: datetime = Depends(get_now)):
+    return admin_review_out(svc.keep(db, _review(db, review_id), now))
+
+
+@router.post("/admin/reviews/{review_id}/show", response_model=AdminReviewOut)
+def show_review(review_id: int, _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return admin_review_out(svc.show(db, _review(db, review_id)))
 
 
 @router.post("/admin/reviews/{review_id}/hide", response_model=ReviewOut)

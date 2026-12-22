@@ -97,6 +97,11 @@ Postgres de verdade.
 - A original fica disponível e o recorte duvidoso é descartado.
 - Prova: [`test_doubtful_cutout_falls_back_to_adjusted`](../backend/tests/test_photos.py) e [`test_original_keeps_pixels`](../backend/tests/test_photos.py).
 
+**Um cliente irritado ofende o locador na avaliação, ou avalia a máquina errada.**
+- O locador não apaga avaliação (ninguém confiaria nas notas): ele denuncia, com o motivo, uma vez.
+- A equipe recebe um e-mail e decide na moderação: manter no ar ou esconder com um motivo que as partes veem. Escondida, a nota sai da média; se a moderação errou, ela volta e a nota volta a contar.
+- Prova: [`test_review_moderation.py`](../backend/tests/test_review_moderation.py).
+
 **Cliente e locador tentam fechar o negócio por fora.**
 - Antes do pagamento, telefone, e-mail e link de WhatsApp somem das mensagens, incluindo as tentativas de driblar ("arroba", números com barras ou pontos).
 - Prova: [`test_messages.py`](../backend/tests/test_messages.py).

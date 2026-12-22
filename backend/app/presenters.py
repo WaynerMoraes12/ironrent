@@ -69,7 +69,7 @@ from sqlalchemy.orm import object_session  # noqa: E402
 from .models import Booking, ChargeRequest, LedgerEntry, Payout, Review  # noqa: E402
 from .services.messages import contacts_open  # noqa: E402
 from .services.reviews import public_name, review_until  # noqa: E402
-from .schemas import BookingOut, ChargeRequestOut, DamageItemOut, ReviewOut  # noqa: E402
+from .schemas import BookingOut, ChargeRequestOut, DamageItemOut, ReviewOut, AdminReviewOut  # noqa: E402
 
 
 def _money_view(b: Booking) -> dict:
@@ -159,4 +159,11 @@ def review_out(r: Review) -> ReviewOut:
         id=r.id, booking_id=r.booking_id, equipment_id=r.equipment_id, equipment_name=r.equipment.name,
         rating=r.rating, comment=r.comment, author_name=public_name(r.author.name),
         owner_reply=r.owner_reply, owner_reply_at=r.owner_reply_at, hidden=r.hidden_at is not None, created_at=r.created_at,
+    )
+
+
+def admin_review_out(r: Review) -> AdminReviewOut:
+    return AdminReviewOut(
+        **review_out(r).model_dump(), owner_id=r.owner_id, owner_name=r.owner.name, hidden_reason=r.hidden_reason,
+        reported_at=r.reported_at, report_reason=r.report_reason, report_closed_at=r.report_closed_at,
     )
