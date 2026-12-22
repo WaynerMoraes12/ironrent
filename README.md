@@ -20,9 +20,13 @@ Marketplace de locação de máquinas pesadas de construção. Funciona como uma
 - **Idempotency-Key**, como no Stripe, em reserva, pagamento e saque. Um toque duplo no 3G da obra não cobra duas vezes.
 - **Webhooks "pelo menos uma vez"** do gateway (Asaas) processados uma única vez, mesmo chegando juntos ou fora de ordem.
 - **Extrato em partidas dobradas, com conciliação automática.** A cada execução da tarefa periódica, o sistema confere se o dinheiro de cada locação fecha e se ninguém sacou mais do que recebeu.
+- **Regras do aluguel de linha amarela.**
+  - Franquia de horas por diária conferida pelo horímetro, com a hora excedente cobrada e contestável.
+  - Prorrogação com a máquina na obra, que guarda os dias por 30 minutos até o pagamento.
+  - Cancelamento com retenção escalonada (7 dias, 2 dias, limite de uma semana) que volta ao cliente se as datas forem alugadas de novo.
 - **Motor C++ com fallback em Python** de mesma API e mesmo resultado. É cerca de 20× mais rápido na busca por proximidade e 6× na foto com fundo branco ([benchmark](docs/benchmark.md)).
 - **Produção:** `X-Request-ID` em toda resposta e log JSON, erro 500 com código para o suporte, `/health/ready` que confere o banco, limite de requisições no banco e migrações Alembic.
-- **Mais de 500 testes de API** e testes nativos do motor (CTest). O CI roda tudo com o motor C++, com o fallback Python e contra Postgres.
+- **Mais de 550 testes de API** e testes nativos do motor (CTest). O CI roda tudo com o motor C++, com o fallback Python e contra Postgres.
 
 **[Casos reais que o backend resolve →](docs/casos-reais.md)** Cada situação da vida real, como o gateway repetindo aviso, o locador sumindo com o dinheiro ou a foto com o GPS de casa, aparece lá com o que o sistema faz e o teste que prova.
 

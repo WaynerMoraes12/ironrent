@@ -83,6 +83,35 @@ Postgres de verdade.
 **O cliente devolve antes.**
 - As diárias não usadas voltam: [`test_early_return_refunds_unused_days`](../backend/tests/test_contests.py).
 
+**O cliente cancela na véspera e o locador fica com a máquina parada.**
+- A reserva tira a máquina do mercado: o locador recusou outras obras para aquelas datas. Então, quanto mais perto da retirada, mais fica com ele:
+  - com 7 dias ou mais, devolve tudo;
+  - de 2 a 6 dias antes, fica metade;
+  - menos que isso, não devolve.
+- A retenção nunca passa de uma semana de diárias, para que cancelar uma locação de seis meses não custe três meses.
+- A retenção existe porque a máquina ficaria parada. Se outra obra alugar as mesmas datas usando a vaga que o cancelamento abriu, o valor volta ao cliente, na proporção dos dias e unidades realugados.
+- O sistema calcula dia a dia quanto da vaga a nova locação tirou do cancelamento. Uma unidade que já estava sobrando não conta: o locador continua sem a locação que perdeu.
+- O repasse da retenção ao locador só é liberado quando o período cancelado termina.
+- Prova: [`test_cancellation_policy.py`](../backend/tests/test_cancellation_policy.py), incluindo [`test_dates_rented_again_give_the_retained_value_back`](../backend/tests/test_cancellation_policy.py) e [`test_new_rental_on_a_spare_unit_gives_nothing_back`](../backend/tests/test_cancellation_policy.py).
+
+**A máquina trabalhou três turnos numa locação de um turno.**
+- Máquina pesada se gasta por hora de motor, não por dia no canteiro. A diária inclui uma franquia de horas (8 h, o padrão do setor, ajustável por anúncio).
+- O locador anota o horímetro na retirada e na devolução, e a hora além da franquia é cobrada.
+- A franquia conta os dias que a máquina ficou com o cliente: atraso aumenta a franquia, devolução antecipada diminui.
+- Leituras impossíveis são recusadas: horímetro andando para trás, ou mais horas do que o período tem.
+- O cliente pode contestar a leitura. A administração corrige o valor e a diferença volta, sem nunca cobrar mais que antes.
+- As leituras ficam em décimos de hora, inteiros, como o dinheiro em centavos.
+- Prova: [`test_hour_meter.py`](../backend/tests/test_hour_meter.py), incluindo [`test_customer_contests_the_reading_and_admin_corrects_it`](../backend/tests/test_hour_meter.py).
+
+**A obra atrasou e o cliente precisa da máquina por mais uma semana.**
+- O cliente pede a prorrogação pelo app. A vaga é conferida com a mesma trava da reserva (`SELECT ... FOR UPDATE` na máquina), na diária combinada.
+- O prazo só muda depois do pagamento, e enquanto ele não chega os dias ficam guardados por 30 minutos.
+- Se a próxima obra já reservou, a resposta diz até quando dá para prorrogar.
+- Pagamento que chega depois do prazo só vale se os dias ainda estiverem livres; se não, o dinheiro volta.
+- Se o cliente devolver antes, as diárias não usadas voltam primeiro do pagamento da prorrogação, e cada estorno sai do pagamento que cobriu aqueles dias.
+- Prova: [`test_extension.py`](../backend/tests/test_extension.py) e [`test_extension_and_new_booking_racing_for_the_same_day`](../backend/tests/test_races.py).
+- O teste de corrida dispara a prorrogação e cinco reservas para o mesmo dia ao mesmo tempo. Sem a trava, a máquina sai duas vezes para o mesmo dia; com ela, uma.
+
 ## Confiança e privacidade
 
 **O locador anuncia uma máquina que não tem.**
