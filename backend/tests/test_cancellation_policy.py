@@ -34,10 +34,19 @@ def refunded(db, booking_id):
         models.LedgerEntry.booking_id == booking_id, models.LedgerEntry.kind == "REFUND"))
 
 
-def ran(client, clock, owner, booking):
-    """A nova locação aconteceu de fato: o locador registrou a retirada no primeiro dia."""
+def picked_up(client, clock, owner, booking):
+    """O locador registrou a retirada no primeiro dia; a máquina ainda está com o cliente."""
     clock.set(f"{booking['start_date']}T12:00:00")
     r = client.post(f"/bookings/{booking['id']}/start", headers=auth(owner))
+    assert r.status_code == 200, r.text
+
+
+def ran(client, clock, owner, booking):
+    """A nova locação aconteceu de fato: retirada no primeiro dia e devolvida no último."""
+    picked_up(client, clock, owner, booking)
+    clock.set(f"{booking['end_date']}T18:00:00")
+    r = client.post(f"/bookings/{booking['id']}/return", headers=auth(owner),
+                    json={"items": [], "returned_date": booking["end_date"]})
     assert r.status_code == 200, r.text
 
 
@@ -108,7 +117,7 @@ def test_dates_rented_again_give_the_retained_value_back(client, db, clock, owne
     assert got["cancel_fee_refunded_cents"] == 150_000
     assert refunded(db, b["id"]) == b["subtotal_cents"]
     assert ledger_sum(db, b["id"]) == 0
-    assert balance(client, owner)["available_cents"] == 0  # o repasse da nova locação espera a devolução
+    assert balance(client, owner)["available_cents"] == payout_of(300_000)  # só o da locação nova; da retenção, nada
 
 
 def test_dates_rented_again_in_part_give_back_in_proportion(client, db, clock, owner, customer, make_user, eq):
@@ -204,6 +213,10 @@ def test_rebooking_not_picked_up_yet_waits(client, db, clock, owner, customer, m
     assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
     assert balance(client, owner)["available_cents"] == 0  # a retenção também espera
     assert client.post(f"/bookings/{other['id']}/start", headers=auth(owner)).status_code == 200
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0  # e a devolução
+    clock.set("2027-03-09T18:00:00")
+    r = client.post(f"/bookings/{other['id']}/return", headers=auth(owner), json={"items": [], "returned_date": "2027-03-09"})
+    assert r.status_code == 200, r.text
     assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 50_000
 
 
@@ -268,7 +281,7 @@ def test_rebooking_returned_early_gives_back_only_the_days_it_kept(client, db, c
     b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
     other = paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07")
-    ran(client, clock, owner, other)
+    picked_up(client, clock, owner, other)
     r = client.post(f"/bookings/{other['id']}/return", headers=auth(owner), json={"items": [], "returned_date": "2027-03-05"})
     assert r.status_code == 200 and r.json()["unused_days"] == 2, r.text
     clock.set("2027-03-08T12:00:00")
@@ -280,7 +293,7 @@ def test_rebooking_in_dispute_without_return_date_waits(client, db, clock, owner
     cancel(client, customer, b["id"])
     other_customer = make_user("Outra")
     other = paid_booking(client, other_customer, eq["id"], start="2027-03-05", end="2027-03-06")
-    ran(client, clock, owner, other)
+    picked_up(client, clock, owner, other)
     clock.set("2027-03-08T12:00:00")
     r = client.post(f"/bookings/{other['id']}/report-return", headers=auth(other_customer), json={"reason": "Devolvi dia 5"})
     assert r.status_code == 200, r.text
@@ -307,9 +320,12 @@ def test_extension_into_freed_days_also_counts(client, db, clock, owner, custome
     first = paid_booking(client, earlier, eq["id"], start="2027-03-02", end="2027-03-04")
     b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
-    ran(client, clock, owner, first)
+    picked_up(client, clock, owner, first)
     clock.set("2027-03-04T12:00:00")
     r = client.post(f"/bookings/{first['id']}/extend", headers=auth(earlier), json={"end_date": "2027-03-05"})
+    assert r.status_code == 200, r.text
+    clock.set("2027-03-05T18:00:00")
+    r = client.post(f"/bookings/{first['id']}/return", headers=auth(owner), json={"items": [], "returned_date": "2027-03-05"})
     assert r.status_code == 200, r.text
     clock.set("2027-03-08T12:00:00")
     assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 50_000
@@ -341,3 +357,52 @@ def test_a_day_already_credited_goes_to_the_next_cancellation(client, db, clock,
     clock.set("2027-03-08T12:00:00")
     assert client.get(f"/bookings/{a['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 150_000
     assert client.get(f"/bookings/{d['id']}", headers=auth(d_customer)).json()["cancel_fee_refunded_cents"] == 150_000
+
+
+def test_rebooking_still_running_waits_for_the_return(client, db, clock, owner, customer, make_user, eq):
+    """Achado da revisão: a data de devolução pode vir para antes (registrada depois, ou corrigida numa
+    contestação), e os dias devolvidos voltam para a locação nova. A conta espera a máquina voltar."""
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    other = paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07")
+    picked_up(client, clock, owner, other)
+    clock.set("2027-03-08T12:00:00")
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
+    r = client.post(f"/bookings/{other['id']}/return", headers=auth(owner), json={"items": [], "returned_date": "2027-03-06"})
+    assert r.status_code == 200 and r.json()["unused_days"] == 1, r.text
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 100_000
+
+
+def test_fleet_snapshot_counts_only_on_the_days_of_its_cancellation(client, db, clock, owner, customer, make_user, eq):
+    """Achado da revisão: a menor frota de todos os cancelamentos valia para todos os dias. Cada dia usa a
+    frota dos cancelamentos daquele dia."""
+    a = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, a["id"])  # frota de 1 no cancelamento
+    r = client.patch(f"/equipments/{eq['id']}", json={"units": 2}, headers=auth(owner))
+    assert r.status_code == 200, r.text
+    clock.set("2027-03-04T09:00:00")
+    e_customer = make_user("Obra E")
+    e = paid_booking(client, e_customer, eq["id"], start="2027-03-08", end="2027-03-09")
+    cancel(client, e_customer, e["id"])  # frota de 2: a outra unidade seguia livre no dia 8
+    ran(client, clock, owner, paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-07", end="2027-03-08"))
+    clock.set("2027-03-10T12:00:00")
+    assert client.get(f"/bookings/{e['id']}", headers=auth(e_customer)).json()["cancel_fee_refunded_cents"] == 0
+    assert client.get(f"/bookings/{a['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 50_000
+
+
+def test_rebooking_waits_while_its_return_date_can_be_contested(client, db, clock, owner, customer, make_user, eq):
+    """Devolução com cobrança abre prazo de contestação, que pode trazer a data para antes: a conta espera."""
+    from app.config import settings
+
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    other = paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-06")
+    picked_up(client, clock, owner, other)
+    clock.set("2027-03-08T18:00:00")
+    r = client.post(f"/bookings/{other['id']}/return", headers=auth(owner), json={"items": [], "returned_date": "2027-03-08"})
+    assert r.status_code == 200 and r.json()["charge_contest_until"], r.text  # dois dias de atraso cobrados
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
+    assert settings.charge_contest_hours < 72 + 18
+    clock.set("2027-03-12T12:00:00")  # prazo de contestação vencido
+    # Só os dias pagos da locação nova (5 e 6) foram registrados; o atraso não toma vaga reservada.
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 100_000

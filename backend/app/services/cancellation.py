@@ -121,17 +121,21 @@ def record_rebooking(db: Session, new: Booking, now: datetime, first: date | Non
     if not candidates:
         return
     s, e = first.toordinal(), last.toordinal()
-    fleet = min([eq.units] + [c.cancel_fleet_units for c in candidates if c.cancel_fleet_units])
     spans = _paid_spans(db, eq.id, today_br(now), exclude_booking_id=new.id)
     spans += [(c.start_date.toordinal(), c.end_date.toordinal(), c.units) for c in candidates]
-    free = engine.free_units(fleet, [(s, e)], spans, s, e)  # a agenda do locador não entra
+    free = engine.free_units(eq.units, [(s, e)], spans, s, e)  # a agenda do locador não entra
     used: dict[tuple[int, date], int] = {}
     for cr, b in _credits(db, [c.id for c in candidates]):
         kept = _kept_until(b)
         if kept is not None and cr.day <= kept:
             used[(cr.cancelled_booking_id, cr.day)] = used.get((cr.cancelled_booking_id, cr.day), 0) + cr.units
     for offset, free_today in enumerate(free):
-        taken, day = min(new.units, max(0, new.units - free_today)), first + timedelta(days=offset)
+        day = first + timedelta(days=offset)
+        # Frota do dia: a menor entre a de agora e a de cada cancelamento daquele dia.
+        fleet = min([eq.units] + [c.cancel_fleet_units for c in candidates
+                                  if c.cancel_fleet_units and c.start_date <= day <= c.end_date])
+        free_today = max(0, free_today - (eq.units - fleet))
+        taken = min(new.units, max(0, new.units - free_today))
         for c in candidates:
             if taken <= 0:
                 break
@@ -153,7 +157,12 @@ def _undecided(b: Booking, now: datetime) -> bool:
     """Ainda não dá para saber até quando a locação nova ficou com a máquina."""
     if b.status == "PAGA":  # pode virar não comparecimento até o prazo do locador
         return now < no_show_deadline(b)
-    return b.status == "EM_DISPUTA" and b.returned_date is None
+    if b.status in ("EM_ANDAMENTO", "EM_DISPUTA"):  # a devolução ainda vai ser registrada ou decidida
+        return True
+    if b.status in ("DEVOLVIDA", "CONCLUIDA"):  # uma contestação ainda pode trazer a data para antes
+        return b.charge_contest == "ABERTA" or (
+            b.charge_contest is None and b.charge_contest_until is not None and now <= b.charge_contest_until)
+    return False
 
 
 def waiting(db: Session, c: Booking, now: datetime) -> bool:

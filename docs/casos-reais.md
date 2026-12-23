@@ -91,9 +91,9 @@ Postgres de verdade.
 - A retenção nunca passa de uma semana de diárias, para que cancelar uma locação de seis meses não custe três meses.
 - A retenção existe porque a máquina ficaria parada. Se outra obra alugar as mesmas datas usando a vaga que o cancelamento abriu, o valor volta ao cliente, na proporção dos dias e unidades realugados.
 - O sistema calcula dia a dia quanto da vaga as outras locações tiraram do cancelamento. Uma unidade que já estava sobrando não conta: o locador continua sem a locação que perdeu.
-- A conta é feita quando o período cancelado termina, só com locações que de fato aconteceram, e o resto vai ao locador nesse momento.
+- A conta é feita quando o período cancelado termina e a data de devolução da locação nova já é definitiva: devolvida, sem disputa e sem prazo de contestação aberto (uma contestação pode trazer a data para antes). O resto vai ao locador nesse momento.
 - Quanto da vaga a locação nova tirou de cada cancelamento é registrado dia a dia no pagamento dela (e no da prorrogação), na mesma transação, quando a ordem dos acontecimentos é conhecida. Só locação paga conta como ocupada: uma pré-reserva não paga não desloca a devolução.
-- Uma vaga que já sobrava, ou um dia já creditado a uma locação que ainda está com a máquina, não conta duas vezes: passa para o próximo cancelamento da fila. A frota usada é a menor entre a de agora e a do cancelamento, então aumentar o anúncio depois não diminui a devolução.
+- Uma vaga que já sobrava, ou um dia já creditado a uma locação que ainda está com a máquina, não conta duas vezes: passa para o próximo cancelamento da fila. Em cada dia, a frota usada é a menor entre a de agora e a dos cancelamentos daquele dia, então aumentar o anúncio depois não diminui a devolução.
 - Só contam os dias em que a locação nova de fato ficou com a máquina. Se ela foi devolvida antes, os dias que voltaram para ela não voltam também para quem cancelou; em disputa sem data de devolução, a conta espera.
 - Locação paga e não retirada espera o prazo do não comparecimento (7 dias depois do fim). Passado o prazo, conta como acontecida e o locador não pode mais marcá-la como não comparecimento: uma coisa exclui a outra.
 - Se o estorno não for confirmado, ele não se repete sozinho (um "tempo esgotado" pode ter devolvido mesmo assim): a equipe recebe um e-mail para conferir no gateway.
