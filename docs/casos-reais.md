@@ -92,6 +92,9 @@ Postgres de verdade.
 - A retenção existe porque a máquina ficaria parada. Se outra obra alugar as mesmas datas usando a vaga que o cancelamento abriu, o valor volta ao cliente, na proporção dos dias e unidades realugados.
 - O sistema calcula dia a dia quanto da vaga as outras locações tiraram do cancelamento. Uma unidade que já estava sobrando não conta: o locador continua sem a locação que perdeu.
 - A conta é feita quando o período cancelado termina, só com locações que de fato aconteceram, e o resto vai ao locador nesse momento.
+- Locação paga e ainda não retirada não conta, porque pode virar não comparecimento: a conta espera ela acontecer.
+- Dois cancelamentos somados não fingem uma realocação, e a frota usada na conta é a do dia do cancelamento: aumentar as unidades do anúncio depois não diminui a devolução.
+- Se o estorno não for confirmado, ele não se repete sozinho (um "tempo esgotado" pode ter devolvido mesmo assim): a equipe recebe um e-mail para conferir no gateway.
 - A revisão de segurança achou o drible da primeira versão, que devolvia na hora do pagamento da nova reserva: um parceiro reservava dias lá na frente, o primeiro recebia a retenção, e o parceiro cancelava de graça.
 - Prova: [`test_cancellation_policy.py`](../backend/tests/test_cancellation_policy.py), incluindo [`test_dates_rented_again_give_the_retained_value_back`](../backend/tests/test_cancellation_policy.py), [`test_new_rental_on_a_spare_unit_gives_nothing_back`](../backend/tests/test_cancellation_policy.py) e [`test_rebooking_that_is_cancelled_later_gives_nothing_back`](../backend/tests/test_cancellation_policy.py).
 

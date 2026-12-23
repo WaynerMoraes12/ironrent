@@ -183,6 +183,8 @@ class Booking(Base):
     cancel_fee_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     cancel_fee_refunded_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     cancel_fee_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Frota do anúncio no cancelamento: aumentar as unidades depois não pode diminuir a devolução.
+    cancel_fleet_units: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Horímetro (cópia das condições na reserva; leituras em décimos de hora).
     hours_per_day: Mapped[int] = mapped_column(Integer, default=8, server_default="8")
     extra_hour_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")

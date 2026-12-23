@@ -63,22 +63,29 @@ def split(b: Booking, cents: int) -> tuple[int, int, int]:
 def retain(db: Session, b: Booking, fee: int) -> None:
     """Grava a retenção num cancelamento do cliente: devolve o resto e segura o repasse até o fim do período."""
     b.cancel_fee_cents = fee
+    b.cancel_fleet_units = b.equipment.units
     b.cancel_fee_until = start_of_day_utc(b.end_date + timedelta(days=1))
     ledger.record_partial_refund(db, b, *split(b, fee), b.equipment.owner_id)
 
 
-# Locações que de fato ocuparam a máquina: quem cancelou ou não apareceu não conta.
-RAN = ("PAGA", "EM_ANDAMENTO", "DEVOLVIDA", "CONCLUIDA", "EM_DISPUTA")
+# Locações que de fato ocuparam a máquina: retiradas. Paga e não retirada ainda pode virar não comparecimento.
+RAN = ("EM_ANDAMENTO", "DEVOLVIDA", "CONCLUIDA", "EM_DISPUTA")
 
 
 class RefundRefused(Exception):
-    """O gateway recusou a devolução; a liberação tenta de novo na próxima tarefa periódica."""
+    """O estorno não foi confirmado. Não se repete sozinho: um "não" ambíguo (tempo esgotado) pode ter
+    devolvido mesmo assim, e repetir devolveria duas vezes. A equipe confere no gateway."""
 
 
 def _overlapping(db: Session, c: Booking, *conds) -> list[Booking]:
     return list(db.scalars(select(Booking).where(
         Booking.equipment_id == c.equipment_id, Booking.start_date <= c.end_date, Booking.end_date >= c.start_date, *conds
-    ).order_by(Booking.id)))
+    ).order_by(Booking.id)).all())
+
+
+def waiting(db: Session, c: Booking) -> bool:
+    """Há locação paga nas datas que ainda não foi retirada: a conta espera ela acontecer ou não."""
+    return bool(_overlapping(db, c, Booking.id != c.id, Booking.status == "PAGA"))
 
 
 def rebooked_unit_days(db: Session, c: Booking) -> int:
@@ -92,11 +99,14 @@ def rebooked_unit_days(db: Session, c: Booking) -> int:
     s, e = c.start_date.toordinal(), c.end_date.toordinal()
     ran = _overlapping(db, c, Booking.id != c.id, Booking.status.in_(RAN))
     cancelled = _overlapping(db, c, Booking.status == "CANCELADA", Booking.cancelled_by == "CLIENTE", Booking.cancel_fee_cents > 0)
-    spans = [(b.start_date.toordinal(), (b.returned_date or b.end_date).toordinal(), b.units) for b in ran]
-    spans += [(x.start_date.toordinal(), x.end_date.toordinal(), x.units) for x in cancelled]
+    fleet = c.cancel_fleet_units or c.equipment.units
+    rented = [(b.start_date.toordinal(), (b.returned_date or b.end_date).toordinal(), b.units) for b in ran]
+    freed = [(x.start_date.toordinal(), x.end_date.toordinal(), x.units) for x in cancelled]
     total = 0
-    for day in range(s, e + 1):  # até 365 dias e poucas locações: conta direto (o motor corta a vaga em zero)
-        excess = sum(u for a, b, u in spans if a <= day <= b) - c.equipment.units
+    for day in range(s, e + 1):  # até 365 dias e poucas locações: conta direto
+        on = sum(u for a, b, u in rented if a <= day <= b)
+        # Só locação que aconteceu ocupa vaga liberada: dois cancelamentos somados não "realugam" nada.
+        excess = min(on, max(0, on + sum(u for a, b, u in freed if a <= day <= b) - fleet))
         for x in cancelled:
             if excess <= 0:
                 break
@@ -116,7 +126,10 @@ def settle(db: Session, c: Booking, now: datetime) -> int:
     amount = min(c.cancel_fee_cents * unit_days // total, c.cancel_fee_cents - c.cancel_fee_refunded_cents)
     if amount <= 0:
         return 0
-    refund = get_provider().refund(c.payment_id or "", amount)
+    try:
+        refund = get_provider().refund(c.payment_id or "", amount)
+    except Exception as exc:  # noqa: BLE001  gateway fora do ar: mesmo tratamento de uma recusa
+        raise RefundRefused(str(exc)) from exc
     if not refund.ok:
         raise RefundRefused(refund.message)
     c.cancel_fee_refunded_cents += amount

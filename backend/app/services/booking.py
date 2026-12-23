@@ -591,7 +591,9 @@ def settle_contest_windows(db: Session, now: datetime) -> None:
     held = db.scalars(select(Booking).where(Booking.cancel_fee_until.is_not(None), Booking.cancel_fee_until <= now)).all()
     for b in held:
         # Período da locação cancelada acabou: devolve a parte realugada e o resto é do locador.
-        # Atômico, acontece uma vez; se o gateway recusar a devolução, desfaz e tenta na próxima vez.
+        # Atômico, acontece uma vez. Espera enquanto houver locação paga nas datas e ainda não retirada.
+        if cancellation.waiting(db, b):
+            continue
         result = db.execute(
             update(Booking).where(Booking.id == b.id, Booking.cancel_fee_until.is_not(None))
             .values(cancel_fee_until=None).execution_options(synchronize_session=False)
@@ -602,8 +604,14 @@ def settle_contest_windows(db: Session, now: datetime) -> None:
         try:
             cancellation.settle(db, b, now)
         except cancellation.RefundRefused as exc:
-            db.rollback()
-            log.warning("Devolução da retenção da locação %s recusada: %s", b.id, exc)
+            # Não repete: a equipe confere no gateway e devolve à mão. O repasse do locador fica retido.
+            db.commit()
+            log.error("Devolução da retenção da locação %s não confirmada: %s", b.id, exc)
+            if settings.admin_email:
+                mail.send(settings.admin_email, f"Devolução de retenção não confirmada: locação #{b.id}",
+                          f"O estorno da retenção do cancelamento da locação #{b.id} não foi confirmado ({exc}). "
+                          "Confira no painel do Asaas se saiu; se não saiu, devolva à mão. O repasse dessa "
+                          "retenção ao locador ficou retido.")
             continue
         _release_if_settled(db, b, now)
         db.commit()

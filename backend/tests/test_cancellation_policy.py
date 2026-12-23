@@ -34,6 +34,13 @@ def refunded(db, booking_id):
         models.LedgerEntry.booking_id == booking_id, models.LedgerEntry.kind == "REFUND"))
 
 
+def ran(client, clock, owner, booking):
+    """A nova locação aconteceu de fato: o locador registrou a retirada no primeiro dia."""
+    clock.set(f"{booking['start_date']}T12:00:00")
+    r = client.post(f"/bookings/{booking['id']}/start", headers=auth(owner))
+    assert r.status_code == 200, r.text
+
+
 def ledger_sum(db, booking_id):
     return db.scalar(select(func.coalesce(func.sum(models.LedgerEntry.amount_cents), 0)).where(
         models.LedgerEntry.booking_id == booking_id))
@@ -95,7 +102,7 @@ def test_dates_rented_again_give_the_retained_value_back(client, db, clock, owne
     b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
     other = make_user("Outra construtora")
-    paid_booking(client, other, eq["id"], start="2027-03-05", end="2027-03-07")
+    ran(client, clock, owner, paid_booking(client, other, eq["id"], start="2027-03-05", end="2027-03-07"))
     clock.set("2027-03-08T12:00:00")  # o período terminou com a máquina alugada de novo
     got = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
     assert got["cancel_fee_refunded_cents"] == 150_000
@@ -104,10 +111,10 @@ def test_dates_rented_again_give_the_retained_value_back(client, db, clock, owne
     assert balance(client, owner)["available_cents"] == 0  # o repasse da nova locação espera a devolução
 
 
-def test_dates_rented_again_in_part_give_back_in_proportion(client, db, clock, customer, make_user, eq):
+def test_dates_rented_again_in_part_give_back_in_proportion(client, db, clock, owner, customer, make_user, eq):
     b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
-    paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-06", end="2027-03-06")  # 1 dos 3 dias
+    ran(client, clock, owner, paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-06", end="2027-03-06"))
     clock.set("2027-03-08T12:00:00")
     got = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
     assert got["cancel_fee_refunded_cents"] == 50_000
@@ -118,16 +125,16 @@ def test_new_rental_on_a_spare_unit_gives_nothing_back(client, db, clock, owner,
     b = paid_booking(client, customer, two["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
     # A segunda unidade já estava livre: o locador continua sem a locação que perdeu.
-    paid_booking(client, make_user("Outra"), two["id"], start="2027-03-05", end="2027-03-07")
+    ran(client, clock, owner, paid_booking(client, make_user("Outra"), two["id"], start="2027-03-05", end="2027-03-07"))
     clock.set("2027-03-08T12:00:00")
     got = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
     assert got["cancel_fee_refunded_cents"] == 0
 
 
-def test_same_freed_dates_are_not_given_back_twice(client, db, clock, customer, make_user, eq):
+def test_same_freed_dates_are_not_given_back_twice(client, db, clock, owner, customer, make_user, eq):
     b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
-    paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07")
+    ran(client, clock, owner, paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07"))
     clock.set("2027-03-08T12:00:00")
     client.get(f"/bookings/{b['id']}", headers=auth(customer))
     client.get(f"/bookings/{b['id']}", headers=auth(customer))
@@ -163,3 +170,65 @@ def test_rebooking_that_is_cancelled_later_gives_nothing_back(client, db, clock,
     got = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
     assert got["cancel_fee_refunded_cents"] == 0
     assert balance(client, owner) == {"pending_cents": 0, "available_cents": payout_of(7 * RATE)}
+
+
+def test_two_late_cancellations_with_no_rental_give_nothing_back(client, db, clock, owner, customer, make_user, eq):
+    """Achado da revisão de segurança: A cancela, B reserva a vaga e cancela também; somadas, as duas
+    passavam da frota e A parecia realugado sem ninguém ter usado a máquina."""
+    a = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, a["id"])
+    friend = make_user("Parceiro")
+    b = paid_booking(client, friend, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, friend, b["id"])
+    clock.set("2027-03-08T12:00:00")
+    assert client.get(f"/bookings/{a['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
+    assert client.get(f"/bookings/{b['id']}", headers=auth(friend)).json()["cancel_fee_refunded_cents"] == 0
+
+
+def test_growing_the_fleet_later_does_not_cut_the_give_back(client, db, clock, owner, customer, make_user, eq):
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    ran(client, clock, owner, paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07"))
+    r = client.patch(f"/equipments/{eq['id']}", json={"units": 3}, headers=auth(owner))
+    assert r.status_code == 200, r.text
+    clock.set("2027-03-08T12:00:00")
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 150_000
+
+
+def test_rebooking_not_picked_up_yet_waits(client, db, clock, owner, customer, make_user, eq):
+    """Achado da revisão: reserva paga ainda pode virar não comparecimento; a conta espera a retirada."""
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    other = paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-07", end="2027-03-09")
+    clock.set("2027-03-08T09:00:00")
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
+    assert balance(client, owner)["available_cents"] == 0  # a retenção também espera
+    assert client.post(f"/bookings/{other['id']}/start", headers=auth(owner)).status_code == 200
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 50_000
+
+
+def test_failed_give_back_is_not_retried_and_the_team_is_told(client, db, clock, owner, customer, make_user, eq, outbox, monkeypatch):
+    """Achado da revisão: estorno que falha sem resposta clara não pode ser repetido sozinho a cada tarefa
+    (poderia devolver duas vezes). Fica para a equipe conferir no gateway."""
+    from app.config import settings
+    from app.payments import PaymentResult
+    from app.services import cancellation
+
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    ran(client, clock, owner, paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07"))
+    calls = []
+
+    class Broken:
+        def refund(self, payment_id, amount_cents):
+            calls.append(amount_cents)
+            return PaymentResult(False, payment_id, "tempo esgotado")
+
+    monkeypatch.setattr(cancellation, "get_provider", lambda: Broken())
+    monkeypatch.setattr(settings, "admin_email", "equipe@ironrent.dev")
+    clock.set("2027-03-08T12:00:00")
+    client.get(f"/bookings/{b['id']}", headers=auth(customer))
+    client.get(f"/bookings/{b['id']}", headers=auth(customer))
+    assert calls == [150_000]
+    assert any("equipe@ironrent.dev" in str(m) for m in outbox)
+    assert ledger_sum(db, b["id"]) == 0
