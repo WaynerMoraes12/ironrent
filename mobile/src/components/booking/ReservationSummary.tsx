@@ -60,7 +60,7 @@ export function ReservationSummary({
         <Text style={styles.totalValue}>{money(totalCents)}</Text>
       </View>
       <Text style={styles.city}>
-        {`Cancelamento grátis até ${toBR(addDays(start, -7))}. Até ${toBR(addDays(start, -2))}, metade volta; depois, nada volta (no máximo uma semana de diárias fica retida). Se a máquina for alugada de novo nas suas datas, a retenção volta para você.`}
+        {`Cancelamento grátis até ${toBR(addDays(start, -7))}. Até ${toBR(addDays(start, -2))}, metade volta; depois, nada volta (no máximo uma semana de diárias fica retida). Se a máquina for alugada de novo nas suas datas, a retenção volta para você quando o período terminar.`}
       </Text>
       {footer}
     </View>

@@ -152,3 +152,18 @@ def test_admin_correction_must_lower_the_reading(client, clock, owner, customer,
     r = post(client, admin, f"/admin/bookings/{b['id']}/resolve-charge", json={"uphold": False, "meter_end": 1031.0})
     assert r.status_code == 422
 
+
+
+def test_dispute_without_registered_return_still_charges_the_hours(client, db, clock, owner, customer, admin, eq):
+    """Achado da revisão: o cliente informava a devolução, a administração decidia, e as horas além da
+    franquia nunca eram cobradas."""
+    b = picked_up(client, clock, owner, customer, eq["id"])
+    clock.set("2027-03-13T12:00:00")
+    assert post(client, customer, f"/bookings/{b['id']}/report-return", json={"reason": "Devolvi dia 12"}).status_code == 200
+    r = post(client, admin, f"/admin/bookings/{b['id']}/resolve", json={"items": [], "returned_date": "2027-03-12"})
+    assert r.status_code == 422 and "horímetro" in r.json()["detail"]
+    r = post(client, admin, f"/admin/bookings/{b['id']}/resolve",
+             json={"items": [], "returned_date": "2027-03-12", "meter_end": 1030.5})
+    assert r.status_code == 200, r.text
+    assert r.json()["extra_hours_cents"] == 130_000
+    assert ledger_sum(db, b["id"]) == 0

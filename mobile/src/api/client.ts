@@ -266,6 +266,6 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, 'Não foi possível exportar os contatos.');
     return res.blob();
   },
-  resolve: (id: number, items: { unit_index: number; pct_bps: number }[], returned_date?: string) =>
-    request<Booking>('POST', `/admin/bookings/${id}/resolve`, { items, returned_date }),
+  resolve: (id: number, items: { unit_index: number; pct_bps: number }[], returned_date?: string, meter_end?: number | null) =>
+    request<Booking>('POST', `/admin/bookings/${id}/resolve`, { items, returned_date, meter_end: meter_end ?? undefined }),
 };

@@ -90,9 +90,10 @@ Postgres de verdade.
   - menos que isso, não devolve.
 - A retenção nunca passa de uma semana de diárias, para que cancelar uma locação de seis meses não custe três meses.
 - A retenção existe porque a máquina ficaria parada. Se outra obra alugar as mesmas datas usando a vaga que o cancelamento abriu, o valor volta ao cliente, na proporção dos dias e unidades realugados.
-- O sistema calcula dia a dia quanto da vaga a nova locação tirou do cancelamento. Uma unidade que já estava sobrando não conta: o locador continua sem a locação que perdeu.
-- O repasse da retenção ao locador só é liberado quando o período cancelado termina.
-- Prova: [`test_cancellation_policy.py`](../backend/tests/test_cancellation_policy.py), incluindo [`test_dates_rented_again_give_the_retained_value_back`](../backend/tests/test_cancellation_policy.py) e [`test_new_rental_on_a_spare_unit_gives_nothing_back`](../backend/tests/test_cancellation_policy.py).
+- O sistema calcula dia a dia quanto da vaga as outras locações tiraram do cancelamento. Uma unidade que já estava sobrando não conta: o locador continua sem a locação que perdeu.
+- A conta é feita quando o período cancelado termina, só com locações que de fato aconteceram, e o resto vai ao locador nesse momento.
+- A revisão de segurança achou o drible da primeira versão, que devolvia na hora do pagamento da nova reserva: um parceiro reservava dias lá na frente, o primeiro recebia a retenção, e o parceiro cancelava de graça.
+- Prova: [`test_cancellation_policy.py`](../backend/tests/test_cancellation_policy.py), incluindo [`test_dates_rented_again_give_the_retained_value_back`](../backend/tests/test_cancellation_policy.py), [`test_new_rental_on_a_spare_unit_gives_nothing_back`](../backend/tests/test_cancellation_policy.py) e [`test_rebooking_that_is_cancelled_later_gives_nothing_back`](../backend/tests/test_cancellation_policy.py).
 
 **A máquina trabalhou três turnos numa locação de um turno.**
 - Máquina pesada se gasta por hora de motor, não por dia no canteiro. A diária inclui uma franquia de horas (8 h, o padrão do setor, ajustável por anúncio).
@@ -100,6 +101,7 @@ Postgres de verdade.
 - A franquia conta os dias que a máquina ficou com o cliente: atraso aumenta a franquia, devolução antecipada diminui.
 - Leituras impossíveis são recusadas: horímetro andando para trás, ou mais horas do que o período tem.
 - O cliente pode contestar a leitura. A administração corrige o valor e a diferença volta, sem nunca cobrar mais que antes.
+- Se o cliente informa a devolução e a administração decide a disputa, a leitura do horímetro é obrigatória ali também: as horas não escapam pelo caminho da disputa.
 - As leituras ficam em décimos de hora, inteiros, como o dinheiro em centavos.
 - Prova: [`test_hour_meter.py`](../backend/tests/test_hour_meter.py), incluindo [`test_customer_contests_the_reading_and_admin_corrects_it`](../backend/tests/test_hour_meter.py).
 

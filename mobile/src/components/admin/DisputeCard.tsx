@@ -5,6 +5,7 @@ import { api, mediaUrl } from '@/api/client';
 import type { Booking } from '@/api/types';
 import { Button, ErrorText, Field, Notice, Row, T } from '@/components/ui';
 import { dateRange, money, parseBR, parsePct, toBR } from '@/lib/format';
+import { formatHours, parseHours } from '@/lib/rentalRules';
 import { colors, fonts, radius, space } from '@/theme';
 
 /** Vazio ou "0" = sem dano; senão o percentual de 0 a 100. */
@@ -22,12 +23,16 @@ export function DisputeCard({ b, onDone }: { b: Booking; onDone: (message: strin
   );
   const needsDate = b.returned_date === null;
   const [returned, setReturned] = useState(toBR(b.end_date));
+  const needsMeter = needsDate && b.meter_start !== null; // retirada com horímetro: a leitura da devolução é obrigatória
+  const [meter, setMeter] = useState('');
+  const meterEnd = parseHours(meter);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const parsed = pcts.map(decisionBps);
   const returnedIso = needsDate ? parseBR(returned) : null;
-  const invalid = parsed.some((p) => p === null) || (needsDate && !returnedIso);
+  const invalid =
+    parsed.some((p) => p === null) || (needsDate && !returnedIso) || (needsMeter && (meterEnd === null || meterEnd < (b.meter_start ?? 0)));
   const total = parsed.reduce<number>((sum, p) => sum + Math.round((b.declared_value_cents * (p ?? 0)) / 10000), 0);
 
   async function resolve() {
@@ -35,7 +40,7 @@ export function DisputeCard({ b, onDone }: { b: Booking; onDone: (message: strin
     setError(null);
     try {
       const items = parsed.map((p, i) => ({ unit_index: i, pct_bps: p ?? 0 })).filter((it) => it.pct_bps > 0);
-      await api.resolve(b.id, items, returnedIso ?? undefined);
+      await api.resolve(b.id, items, returnedIso ?? undefined, needsMeter ? meterEnd : null);
       onDone(`Locação nº ${b.id} decidida: ${total ? `${money(total)} cobrados do cliente` : 'sem cobrança de dano'}.`);
     } catch (e) {
       setError((e as Error).message);
@@ -91,6 +96,21 @@ export function DisputeCard({ b, onDone }: { b: Booking; onDone: (message: strin
             placeholder="DD/MM/AAAA"
             error={returned && !returnedIso ? 'Use DD/MM/AAAA.' : null}
             hint="Dias depois da data combinada viram diárias extras para o cliente."
+          />
+        ) : null}
+        {needsMeter ? (
+          <Field
+            label="Horímetro na devolução"
+            value={meter}
+            onChangeText={setMeter}
+            keyboardType="decimal-pad"
+            placeholder="1.234,5"
+            error={
+              meter.trim() && (meterEnd === null || meterEnd < (b.meter_start ?? 0))
+                ? `Use uma leitura a partir de ${formatHours(b.meter_start ?? 0)}.`
+                : null
+            }
+            hint={`Na retirada: ${formatHours(b.meter_start ?? 0)}. As horas além de ${b.hours_per_day} h por diária são cobradas do cliente.`}
           />
         ) : null}
         {pcts.map((text, i) => (

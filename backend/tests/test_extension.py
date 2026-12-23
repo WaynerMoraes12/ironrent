@@ -155,3 +155,14 @@ def test_return_drops_an_unpaid_extension(client, db, clock, gateway, owner, cus
     assert r.status_code == 200, r.text
     assert r.json()["charge_requests"][0]["status"] == "CANCELADA"
     assert gateway.charge_for(f"charge:{ext['id']}") in gateway.cancelled
+
+
+def test_unpaid_extension_is_not_an_admin_charge_to_waive(client, db, clock, gateway, owner, customer, admin, eq):  # noqa: F811
+    """Achado da revisão: perdoar uma prorrogação pendente lançava um "dano perdoado" no extrato."""
+    b = paid(client, gateway, customer, eq["id"], start="2027-03-10", end="2027-03-12")
+    clock.set("2027-03-11T12:00:00")
+    post(client, owner, f"/bookings/{b['id']}/start")
+    ext = extend(client, customer, b["id"], "2027-03-14").json()["charge_requests"][0]
+    assert ext["id"] not in [c["id"] for c in client.get("/admin/charges", headers=auth(admin)).json()]
+    assert post(client, admin, f"/admin/charges/{ext['id']}/waive").status_code == 409
+    assert ledger_sum(db, b["id"]) == 0

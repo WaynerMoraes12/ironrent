@@ -122,7 +122,7 @@ def disputes(_: User = Depends(require_admin), db: Session = Depends(get_db)):
 
 @router.post("/bookings/{booking_id}/resolve", response_model=BookingOut)
 def resolve(booking_id: int, data: ResolveIn, admin: User = Depends(require_admin), db: Session = Depends(get_db), now: datetime = Depends(get_now)):
-    out = booking_out(booking_svc.resolve_dispute(db, _booking(db, booking_id), admin, data.items, data.returned_date, now))
+    out = booking_out(booking_svc.resolve_dispute(db, _booking(db, booking_id), admin, data.items, data.returned_date, now, data.meter_end))
     payouts.dispatch_queued(db, now)  # multa liberada vai ao cliente
     return out
 
@@ -154,7 +154,8 @@ from ..schemas import AdminChargeOut, AdminPayoutOut, PayoutOut, SettlePayoutIn 
 def pending_charges(_: User = Depends(require_admin), db: Session = Depends(get_db)):
     """Cobranças depois da locação (diárias extras, dano) que o cliente ainda não pagou: seguram o repasse."""
     return list(db.scalars(
-        select(ChargeRequest).where(ChargeRequest.status == "PENDENTE").order_by(ChargeRequest.created_at, ChargeRequest.id)
+        # prorrogação pendente não segura repasse: vence sozinha em minutos
+        select(ChargeRequest).where(ChargeRequest.status == "PENDENTE", ChargeRequest.kind != "PRORROGACAO").order_by(ChargeRequest.created_at, ChargeRequest.id)
     ))
 
 

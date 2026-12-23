@@ -171,7 +171,6 @@ def pay(db: Session, b: Booking, user: User, method: str, card_number: str | Non
     ledger.record_rental_charge(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
     db.commit()
     _notify_paid(b)
-    cancellation.give_back_freed_dates(db, b, now)
     return b
 
 
@@ -212,7 +211,6 @@ def on_booking_paid(db: Session, b: Booking, payment_id: str, now: datetime) -> 
         ledger.record_rental_charge(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
         db.commit()
         _notify_paid(b)
-        cancellation.give_back_freed_dates(db, b, now)
         return
     # Sem vaga (ou cancelada): devolve tudo.
     result = get_provider().refund(payment_id, b.subtotal_cents)
@@ -592,14 +590,23 @@ def settle_contest_windows(db: Session, now: datetime) -> None:
     ).all()
     held = db.scalars(select(Booking).where(Booking.cancel_fee_until.is_not(None), Booking.cancel_fee_until <= now)).all()
     for b in held:
-        # Período da locação cancelada acabou: o que ficou retido é do locador. Atômico, libera uma vez.
+        # Período da locação cancelada acabou: devolve a parte realugada e o resto é do locador.
+        # Atômico, acontece uma vez; se o gateway recusar a devolução, desfaz e tenta na próxima vez.
         result = db.execute(
             update(Booking).where(Booking.id == b.id, Booking.cancel_fee_until.is_not(None))
             .values(cancel_fee_until=None).execution_options(synchronize_session=False)
         )
         db.refresh(b)
-        if result.rowcount == 1:
-            _release_if_settled(db, b, now)
+        if result.rowcount != 1:
+            continue
+        try:
+            cancellation.settle(db, b, now)
+        except cancellation.RefundRefused as exc:
+            db.rollback()
+            log.warning("Devolução da retenção da locação %s recusada: %s", b.id, exc)
+            continue
+        _release_if_settled(db, b, now)
+        db.commit()
     for b in rows:
         # Atômico: se a contestação chegou no último instante, ela vence e nada é liberado.
         result = db.execute(
@@ -630,6 +637,8 @@ def waive_charge(db: Session, cr: ChargeRequest, admin: User, now: datetime) -> 
     b = db.get(Booking, cr.booking_id)
     assert b is not None
     require_neutral_admin(b, admin)
+    if cr.kind == "PRORROGACAO":
+        raise _fail(status.HTTP_409_CONFLICT, "Prorrogação não paga vence sozinha em minutos; não há o que encerrar.")
     if cr.status != "PENDENTE":
         raise _fail(status.HTTP_409_CONFLICT, "Esta cobrança já foi paga ou encerrada.")
     if b.charge_contest == "ABERTA":
@@ -658,7 +667,7 @@ def waive_charge(db: Session, cr: ChargeRequest, admin: User, now: datetime) -> 
     elif cr.kind == "HORAS_EXTRAS":
         ledger.record_refund(db, b, *cancellation.split(b, cr.amount_cents), owner_id)
         b.extra_hours_cents, b.extra_hours_tenths = 0, 0
-    else:
+    elif cr.kind == "DANO":
         ledger.waive_damage(db, b, cr.amount_cents, owner_id)
     _release_if_settled(db, b, now)
     db.commit()
@@ -743,7 +752,9 @@ def require_neutral_admin(b: Booking, admin: User) -> None:
         raise _fail(status.HTTP_403_FORBIDDEN, "Você participa desta locação; outra pessoa da administração precisa decidir.")
 
 
-def resolve_dispute(db: Session, b: Booking, admin: User, items: list, returned_date: date | None, now: datetime) -> Booking:
+def resolve_dispute(
+    db: Session, b: Booking, admin: User, items: list, returned_date: date | None, now: datetime, meter_end: float | None = None
+) -> Booking:
     require_neutral_admin(b, admin)
     if b.status != "EM_DISPUTA":
         raise _fail(status.HTTP_409_CONFLICT, "Esta locação não está em disputa.")
@@ -753,11 +764,14 @@ def resolve_dispute(db: Session, b: Booking, admin: User, items: list, returned_
         if returned_date is None:
             raise _fail(status.HTTP_422_UNPROCESSABLE_CONTENT, "Informe a data em que o equipamento foi devolvido.")
         _check_return_date(b, returned_date, now)
+        reading = hours.check_return(b, meter_end, returned_date)  # retirada com horímetro: a leitura é obrigatória
     amount = damage_svc.amount_for(b, [it.pct_bps for it in items])
     # A transição atômica vem antes de qualquer cobrança: decisão repetida ou concorrente não cobra de novo.
     transition(db, b, ("EM_DISPUTA",), "CONCLUIDA")
     if needs_return:
         _apply_return(db, b, returned_date, now, contestable=False)
+        if reading is not None:
+            _apply_hours(db, b, reading, returned_date, now, contestable=False)
     damage_svc.replace_items(b, items)
     _conclude(db, b, amount, "DECIDIDO" if amount or b.damage_status == "CONTESTADO" else "NENHUM", now)
     db.commit()
@@ -930,6 +944,8 @@ def extend(db: Session, b: Booking, user: User, new_end: date, now: datetime) ->
         db.refresh(b)
         if b.status != "EM_ANDAMENTO":
             raise _fail(status.HTTP_409_CONFLICT, "Só dá para prorrogar uma locação em andamento, com a máquina já retirada.")
+        if new_end <= b.end_date:  # outro pedido igual acabou de prorrogar até lá
+            raise _fail(status.HTTP_409_CONFLICT, f"A locação já vai até {b.end_date:%d/%m/%Y}.")
         if _pending_extension(db, b) is not None:
             raise _fail(status.HTTP_409_CONFLICT,
                         "Já há uma prorrogação aguardando pagamento. Pague pelo link ou espere o prazo dela vencer.")

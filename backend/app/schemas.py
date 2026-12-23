@@ -312,6 +312,7 @@ class ResolveChargeIn(BaseModel):
 class ResolveIn(BaseModel):
     items: list[ResolveItemIn] = Field(default_factory=list, max_length=100)
     returned_date: date | None = None
+    meter_end: float | None = Field(default=None, ge=0, le=1_000_000)  # obrigatório se a retirada teve horímetro
 
 
 # ---------- Contatos (leads) ----------

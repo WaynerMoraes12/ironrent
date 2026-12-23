@@ -30,7 +30,7 @@ export function CustomerCancel({ b, today, busy, act }: { b: Booking; today: str
       <Row label="Depois disso" value="não devolve" />
       <T v="small">
         A retenção nunca passa de uma semana de diárias. Se a máquina for alugada de novo nas suas datas, o valor retido volta para você na
-        proporção dos dias.
+        proporção dos dias, quando o período terminar.
       </T>
       {confirm ? (
         <View style={{ gap: space(2.5) }}>
@@ -61,7 +61,7 @@ export function CancelFeeNote({ b, isOwner }: { b: Booking; isOwner: boolean }) 
       {`${money(b.cancel_fee_cents)} ficaram com o locador pela política de cancelamento.${
         b.cancel_fee_refunded_cents > 0
           ? ` A máquina foi alugada de novo nessas datas e ${money(b.cancel_fee_refunded_cents)} voltaram ao cliente. Fica retido: ${money(kept)}.`
-          : ' Se a máquina for alugada de novo nessas datas, o valor volta ao cliente na proporção dos dias.'
+          : ' Se a máquina for alugada de novo nessas datas, o valor volta ao cliente na proporção dos dias, quando o período terminar.'
       }`}
     </Notice>
   );

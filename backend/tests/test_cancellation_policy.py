@@ -96,36 +96,41 @@ def test_dates_rented_again_give_the_retained_value_back(client, db, clock, owne
     cancel(client, customer, b["id"])
     other = make_user("Outra construtora")
     paid_booking(client, other, eq["id"], start="2027-03-05", end="2027-03-07")
+    clock.set("2027-03-08T12:00:00")  # o período terminou com a máquina alugada de novo
     got = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
     assert got["cancel_fee_refunded_cents"] == 150_000
     assert refunded(db, b["id"]) == b["subtotal_cents"]
     assert ledger_sum(db, b["id"]) == 0
-    clock.set("2027-03-08T12:00:00")
     assert balance(client, owner)["available_cents"] == 0  # o repasse da nova locação espera a devolução
 
 
-def test_dates_rented_again_in_part_give_back_in_proportion(client, db, customer, make_user, eq):
+def test_dates_rented_again_in_part_give_back_in_proportion(client, db, clock, customer, make_user, eq):
     b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
     paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-06", end="2027-03-06")  # 1 dos 3 dias
+    clock.set("2027-03-08T12:00:00")
     got = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
     assert got["cancel_fee_refunded_cents"] == 50_000
 
 
-def test_new_rental_on_a_spare_unit_gives_nothing_back(client, db, owner, admin, customer, make_user):
+def test_new_rental_on_a_spare_unit_gives_nothing_back(client, db, clock, owner, admin, customer, make_user):
     two = approved_equipment(client, owner, admin, units=2, declared_value_cents=20_000_000, daily_rate_cents=RATE)
     b = paid_booking(client, customer, two["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
     # A segunda unidade já estava livre: o locador continua sem a locação que perdeu.
     paid_booking(client, make_user("Outra"), two["id"], start="2027-03-05", end="2027-03-07")
+    clock.set("2027-03-08T12:00:00")
     got = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
     assert got["cancel_fee_refunded_cents"] == 0
 
 
-def test_same_freed_dates_are_not_given_back_twice(client, db, customer, make_user, eq):
+def test_same_freed_dates_are_not_given_back_twice(client, db, clock, customer, make_user, eq):
     b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
     paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07")
+    clock.set("2027-03-08T12:00:00")
+    client.get(f"/bookings/{b['id']}", headers=auth(customer))
+    client.get(f"/bookings/{b['id']}", headers=auth(customer))
     assert refunded(db, b["id"]) == b["subtotal_cents"]
     assert ledger_sum(db, b["id"]) == 0
 
@@ -135,3 +140,26 @@ def test_owner_cancelling_still_refunds_everything_plus_penalty(client, db, owne
     out = cancel(client, owner, b["id"])
     assert out["cancel_fee_cents"] == 0
     assert refunded(db, b["id"]) == b["subtotal_cents"]
+
+
+def test_nothing_comes_back_before_the_period_ends(client, db, customer, make_user, eq):
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07")
+    got = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
+    assert got["cancel_fee_refunded_cents"] == 0  # a nova locação ainda pode não acontecer
+
+
+def test_rebooking_that_is_cancelled_later_gives_nothing_back(client, db, clock, owner, customer, make_user, eq):
+    """Achado da revisão de segurança: um parceiro reservava dias lá na frente, o primeiro recebia a
+    retenção na hora, e o parceiro cancelava de graça. Agora só conta locação que de fato aconteceu."""
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-04-03")  # 30 dias
+    cancel(client, customer, b["id"])  # 4 dias antes: retém uma semana de diárias
+    friend = make_user("Parceiro")
+    later = paid_booking(client, friend, eq["id"], start="2027-03-25", end="2027-03-30")
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
+    cancel(client, friend, later["id"])  # mais de 7 dias antes: de graça
+    clock.set("2027-04-04T12:00:00")
+    got = client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()
+    assert got["cancel_fee_refunded_cents"] == 0
+    assert balance(client, owner) == {"pending_cents": 0, "available_cents": payout_of(7 * RATE)}
