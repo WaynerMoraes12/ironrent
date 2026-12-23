@@ -169,9 +169,9 @@ def pay(db: Session, b: Booking, user: User, method: str, card_number: str | Non
         raise _fail(status.HTTP_402_PAYMENT_REQUIRED, charge.message)
     b.payment_id = charge.id
     ledger.record_rental_charge(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
+    cancellation.record_rebooking(db, b, now)
     db.commit()
     _notify_paid(b)
-    cancellation.record_rebooking(db, b, now)
     return b
 
 
@@ -210,9 +210,9 @@ def on_booking_paid(db: Session, b: Booking, payment_id: str, now: datetime) -> 
         # Chegou depois do prazo mas ainda há vaga: vale a locação.
         transition(db, b, ("PRE_RESERVADA", "EXPIRADA"), "PAGA", expires_at=None, payment_url=None, payment_id=payment_id)
         ledger.record_rental_charge(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
+        cancellation.record_rebooking(db, b, now)
         db.commit()
         _notify_paid(b)
-        cancellation.record_rebooking(db, b, now)
         return
     # Sem vaga (ou cancelada): devolve tudo.
     result = get_provider().refund(payment_id, b.subtotal_cents)
@@ -449,6 +449,12 @@ def no_show(db: Session, b: Booking, user: User, now: datetime) -> Booking:
         raise _fail(
             status.HTTP_409_CONFLICT,
             f"Aguarde {settings.no_show_grace_hours} h a partir do início da locação para registrar o não comparecimento.",
+        )
+    if now >= cancellation.no_show_deadline(b):
+        raise _fail(
+            status.HTTP_409_CONFLICT,
+            f"O prazo para registrar o não comparecimento acabou {settings.no_show_deadline_days} dias depois do fim "
+            "da locação. Se houve problema, abra um chamado.",
         )
     transition(
         db, b, ("PAGA",), "CANCELADA", cancelled_by="NO_SHOW",
@@ -968,7 +974,7 @@ def extend(db: Session, b: Booking, user: User, new_end: date, now: datetime) ->
         days = (new_end - b.end_date).days
         sub = engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps)[0]
         cr = _request_charge(db, b, "PRORROGACAO", sub, now, extend_to=new_end)
-        if cr.status == "PAGA" and not _apply_extension(db, b, cr):
+        if cr.status == "PAGA" and not _apply_extension(db, b, cr, now):
             db.rollback()
             raise _fail(status.HTTP_409_CONFLICT, "O status desta locação mudou. Atualize a página e tente de novo.")
         db.commit()
@@ -979,7 +985,7 @@ def extend(db: Session, b: Booking, user: User, new_end: date, now: datetime) ->
     return b
 
 
-def _apply_extension(db: Session, b: Booking, cr: ChargeRequest) -> bool:
+def _apply_extension(db: Session, b: Booking, cr: ChargeRequest, now: datetime) -> bool:
     """Prorrogação paga: muda a data final, uma vez só. Falso se a locação já não está em andamento."""
     days = cr.amount_cents // (b.daily_rate_cents * b.units)
     old_end = cr.extend_to - timedelta(days=days)  # type: ignore[operator]
@@ -993,6 +999,7 @@ def _apply_extension(db: Session, b: Booking, cr: ChargeRequest) -> bool:
         return False
     db.refresh(b)
     ledger.record_rental_charge(db, b, *engine.quote(b.daily_rate_cents, days, b.units, b.fee_bps), b.equipment.owner_id)
+    cancellation.record_rebooking(db, b, now, old_end + timedelta(days=1), cr.extend_to)  # os dias a mais também ocupam
     return True
 
 
@@ -1007,7 +1014,7 @@ def _on_extension_paid(db: Session, b: Booking, cr: ChargeRequest, now: datetime
         if cr.status not in ("PENDENTE", "EXPIRADA"):
             return  # outro evento do mesmo pagamento chegou antes
         room = cr.status == "PENDENTE" or _extension_blocker(db, eq, b, cr.extend_to, now) is None  # type: ignore[arg-type]
-        if room and _apply_extension(db, b, cr):
+        if room and _apply_extension(db, b, cr, now):
             cr.status, cr.paid_at, cr.payment_url = "PAGA", now, None
             db.commit()
             _tell_both(b, f"Locação prorrogada: #{b.id}",

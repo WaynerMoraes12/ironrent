@@ -183,6 +183,8 @@ class Booking(Base):
     cancel_fee_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     cancel_fee_refunded_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     cancel_fee_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Frota do anúncio no cancelamento: aumentar as unidades depois não pode diminuir a devolução.
+    cancel_fleet_units: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Horímetro (cópia das condições na reserva; leituras em décimos de hora).
     hours_per_day: Mapped[int] = mapped_column(Integer, default=8, server_default="8")
     extra_hour_cents: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
@@ -327,17 +329,19 @@ class BookingMessage(Base):
 
 
 class RebookingCredit(Base):
-    """Locação nova paga que ocupou vaga aberta por um cancelamento com retenção: quantas unidades-dia.
+    """Um dia em que uma locação nova paga (ou prorrogada) ocupou vaga aberta por um cancelamento com
+    retenção, e com quantas unidades.
 
-    Registrada no pagamento, quando a ordem dos acontecimentos ainda é conhecida; só vira devolução no fim
-    do período cancelado, e só se a locação nova aconteceu (foi retirada)."""
+    Registrado no pagamento, quando a ordem dos acontecimentos ainda é conhecida; só vira devolução no fim
+    do período cancelado, e só para os dias em que a locação nova de fato ficou com a máquina."""
 
-    __tablename__ = "rebooking_credits"
-    __table_args__ = (UniqueConstraint("cancelled_booking_id", "new_booking_id", name="uq_rebooking_credit"),)
+    __tablename__ = "rebooking_credit_days"
+    __table_args__ = (UniqueConstraint("cancelled_booking_id", "new_booking_id", "day", name="uq_rebooking_credit_day"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     cancelled_booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), index=True)
-    new_booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"))
-    unit_days: Mapped[int] = mapped_column(Integer)
+    new_booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    units: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 

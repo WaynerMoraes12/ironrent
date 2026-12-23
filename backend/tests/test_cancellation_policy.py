@@ -188,9 +188,9 @@ def test_two_late_cancellations_with_no_rental_give_nothing_back(client, db, clo
 def test_growing_the_fleet_later_does_not_cut_the_give_back(client, db, clock, owner, customer, make_user, eq):
     b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
-    ran(client, clock, owner, paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07"))
-    r = client.patch(f"/equipments/{eq['id']}", json={"units": 3}, headers=auth(owner))
+    r = client.patch(f"/equipments/{eq['id']}", json={"units": 3}, headers=auth(owner))  # antes da nova locação
     assert r.status_code == 200, r.text
+    ran(client, clock, owner, paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07"))
     clock.set("2027-03-08T12:00:00")
     assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 150_000
 
@@ -256,7 +256,88 @@ def test_wait_for_pickup_ends_with_the_new_rental_period(client, db, clock, owne
     b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
     cancel(client, customer, b["id"])
     paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-07", end="2027-03-09")
-    clock.set("2027-03-09T20:00:00")
+    clock.set("2027-03-16T20:00:00")  # o locador tem até 7 dias depois do fim para registrar não comparecimento
     assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
-    clock.set("2027-03-10T12:00:00")
+    clock.set("2027-03-17T12:00:00")
     assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 50_000
+
+
+def test_rebooking_returned_early_gives_back_only_the_days_it_kept(client, db, clock, owner, customer, make_user, eq):
+    """Achado da revisão: a locação nova devolvida antes recebe as diárias não usadas de volta; esses dias
+    não foram realugados e não podem devolver a retenção de quem cancelou."""
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    other = paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-05", end="2027-03-07")
+    ran(client, clock, owner, other)
+    r = client.post(f"/bookings/{other['id']}/return", headers=auth(owner), json={"items": [], "returned_date": "2027-03-05"})
+    assert r.status_code == 200 and r.json()["unused_days"] == 2, r.text
+    clock.set("2027-03-08T12:00:00")
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 50_000
+
+
+def test_rebooking_in_dispute_without_return_date_waits(client, db, clock, owner, customer, make_user, eq):
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    other_customer = make_user("Outra")
+    other = paid_booking(client, other_customer, eq["id"], start="2027-03-05", end="2027-03-06")
+    ran(client, clock, owner, other)
+    clock.set("2027-03-08T12:00:00")
+    r = client.post(f"/bookings/{other['id']}/report-return", headers=auth(other_customer), json={"reason": "Devolvi dia 5"})
+    assert r.status_code == 200, r.text
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
+
+
+def test_unpaid_hold_does_not_shift_the_give_back(client, db, clock, owner, admin, customer, make_user):
+    """Achado da revisão: pré-reserva não paga contava como ocupada e fazia a nova locação parecer tirar a
+    vaga do cancelamento. Só locação paga ocupa."""
+    from .booking_helpers import book
+
+    two = approved_equipment(client, owner, admin, units=2, declared_value_cents=20_000_000, daily_rate_cents=RATE)
+    b = paid_booking(client, customer, two["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    assert book(client, make_user("Segura a vaga"), two["id"], start="2027-03-05", end="2027-03-07").status_code == 201
+    ran(client, clock, owner, paid_booking(client, make_user("Outra"), two["id"], start="2027-03-05", end="2027-03-07"))
+    clock.set("2027-03-08T12:00:00")
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
+
+
+def test_extension_into_freed_days_also_counts(client, db, clock, owner, customer, make_user, eq):
+    """Achado da revisão: a prorrogação também ocupa a vaga aberta pelo cancelamento."""
+    earlier = make_user("Obra anterior")
+    first = paid_booking(client, earlier, eq["id"], start="2027-03-02", end="2027-03-04")
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    ran(client, clock, owner, first)
+    clock.set("2027-03-04T12:00:00")
+    r = client.post(f"/bookings/{first['id']}/extend", headers=auth(earlier), json={"end_date": "2027-03-05"})
+    assert r.status_code == 200, r.text
+    clock.set("2027-03-08T12:00:00")
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 50_000
+
+
+def test_no_show_has_a_deadline(client, clock, owner, customer, eq):
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    clock.set("2027-03-15T12:00:00")  # mais de 7 dias depois do fim
+    r = client.post(f"/bookings/{b['id']}/no-show", headers=auth(owner))
+    assert r.status_code == 409
+
+
+def test_a_day_already_credited_goes_to_the_next_cancellation(client, db, clock, owner, admin, customer, make_user):
+    """Achado da revisão: com o mesmo dia creditado duas vezes ao primeiro cancelamento, o segundo ficava
+    sem nada. Dia já creditado a uma locação que ainda está com a máquina passa para o próximo da fila."""
+    three = approved_equipment(client, owner, admin, units=3, declared_value_cents=20_000_000, daily_rate_cents=RATE)
+    dates = {"start": "2027-03-05", "end": "2027-03-07"}
+    x = paid_booking(client, make_user("Obra X"), three["id"], **dates)
+    a = paid_booking(client, customer, three["id"], **dates)
+    d_customer = make_user("Obra D")
+    d = paid_booking(client, d_customer, three["id"], **dates)
+    cancel(client, customer, a["id"])
+    cancel(client, d_customer, d["id"])
+    b = paid_booking(client, make_user("Obra B"), three["id"], **dates)  # toma a vaga de A
+    cancel(client, owner, x["id"])  # o locador desiste de X: sobra vaga de novo
+    c = paid_booking(client, make_user("Obra C"), three["id"], **dates)  # toma a vaga de D, não de novo a de A
+    ran(client, clock, owner, b)
+    ran(client, clock, owner, c)
+    clock.set("2027-03-08T12:00:00")
+    assert client.get(f"/bookings/{a['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 150_000
+    assert client.get(f"/bookings/{d['id']}", headers=auth(d_customer)).json()["cancel_fee_refunded_cents"] == 150_000

@@ -49,6 +49,34 @@ def test_upgrade_twice_is_harmless(tmp_path):
     assert _diffs(engine) == []
 
 
+def _insert(conn, table, **values):
+    """Linha com só o que importa; as colunas obrigatórias sem padrão recebem um valor qualquer do tipo."""
+    for col in inspect(conn).get_columns(table):
+        if col["name"] in values or col["nullable"] or col["default"] is not None or col["name"] == "id":
+            continue
+        kind = str(col["type"]).upper()
+        values[col["name"]] = (0 if "INT" in kind or "BOOL" in kind or "FLOAT" in kind else
+                               "2027-01-01" if kind == "DATE" else "2027-01-01 00:00:00" if "DATE" in kind else "x")
+    cols = ", ".join(values)
+    conn.execute(text(f"INSERT INTO {table} ({cols}) VALUES ({', '.join(':' + c for c in values)})"), values)
+
+
+def test_rebooking_totals_are_spread_over_the_shared_days(tmp_path):
+    """0018: o total de unidades-dia de antes vira um registro por dia, só nos dias em comum."""
+    engine = _engine(tmp_path)
+    with engine.begin() as conn:
+        command.upgrade(migrate._config(conn), "0017")
+        _insert(conn, "bookings", id=1, start_date="2027-03-05", end_date="2027-03-07", units=1, status="CANCELADA")
+        _insert(conn, "bookings", id=2, start_date="2027-03-06", end_date="2027-03-09", units=1, status="PAGA")
+        conn.execute(text("INSERT INTO rebooking_credits (cancelled_booking_id, new_booking_id, unit_days, created_at) "
+                          "VALUES (1, 2, 2, '2027-03-01 12:00:00')"))
+    migrate.upgrade(engine)
+    assert _diffs(engine) == []
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT day, units FROM rebooking_credit_days ORDER BY day")).all()
+    assert [(str(d), u) for d, u in rows] == [("2027-03-06", 1), ("2027-03-07", 1)]
+
+
 # ---------- Postgres (job do CI com IRONRENT_TEST_DATABASE_URL) ----------
 
 import subprocess  # noqa: E402
