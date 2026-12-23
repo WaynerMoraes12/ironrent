@@ -24,11 +24,11 @@ from sqlalchemy.orm import Session
 
 from .. import engine, mail
 from ..config import settings
-from ..models import Booking
+from ..models import Booking, RebookingCredit
 from ..payments import get_provider
 from ..text import money
-from ..timeutil import start_of_day_utc
-from . import ledger
+from ..timeutil import start_of_day_utc, today_br
+from . import availability, ledger
 
 
 def free_until(start: date) -> date:
@@ -63,7 +63,6 @@ def split(b: Booking, cents: int) -> tuple[int, int, int]:
 def retain(db: Session, b: Booking, fee: int) -> None:
     """Grava a retenção num cancelamento do cliente: devolve o resto e segura o repasse até o fim do período."""
     b.cancel_fee_cents = fee
-    b.cancel_fleet_units = b.equipment.units
     b.cancel_fee_until = start_of_day_utc(b.end_date + timedelta(days=1))
     ledger.record_partial_refund(db, b, *split(b, fee), b.equipment.owner_id)
 
@@ -77,51 +76,71 @@ class RefundRefused(Exception):
     devolvido mesmo assim, e repetir devolveria duas vezes. A equipe confere no gateway."""
 
 
-def _overlapping(db: Session, c: Booking, *conds) -> list[Booking]:
-    return list(db.scalars(select(Booking).where(
-        Booking.equipment_id == c.equipment_id, Booking.start_date <= c.end_date, Booking.end_date >= c.start_date, *conds
+def record_rebooking(db: Session, new: Booking, now: datetime) -> None:
+    """Locação nova acabou de ser paga: registra quanto da vaga ela tirou de cancelamentos com retenção.
+
+    É no pagamento que a ordem dos acontecimentos é conhecida: a agenda de agora (sem a locação nova) mais
+    os cancelamentos ainda em aberto; o que faltar de vaga para ela saiu deles, e quem cancelou primeiro
+    recebe primeiro. Uma vaga que já sobrava, ou dois cancelamentos seguidos da mesma vaga, não contam
+    duas vezes. Não devolve nada agora: a reserva nova ainda pode ser cancelada (ver settle)."""
+    candidates = list(db.scalars(select(Booking).where(
+        Booking.equipment_id == new.equipment_id, Booking.id != new.id, Booking.status == "CANCELADA",
+        Booking.cancel_fee_until.is_not(None), Booking.cancel_fee_cents > 0,
+        Booking.start_date <= new.end_date, Booking.end_date >= new.start_date,
     ).order_by(Booking.id)).all())
-
-
-def waiting(db: Session, c: Booking) -> bool:
-    """Há locação paga nas datas que ainda não foi retirada: a conta espera ela acontecer ou não."""
-    return bool(_overlapping(db, c, Booking.id != c.id, Booking.status == "PAGA"))
-
-
-def rebooked_unit_days(db: Session, c: Booking) -> int:
-    """Quantas unidades-dia do período cancelado acabaram alugadas por outra locação que aconteceu.
-
-    Conta só quando o período terminou: uma reserva nova ainda pode ser cancelada de graça, e devolver na
-    hora abria um drible (um parceiro reservava dias lá na frente e cancelava depois). Dia a dia, o que as
-    locações reais mais as canceladas com retenção passam da frota saiu da vaga aberta pelos cancelamentos;
-    quem cancelou primeiro recebe primeiro. A agenda do locador fica de fora: fechar a agenda depois não
-    pode parecer realocação."""
-    s, e = c.start_date.toordinal(), c.end_date.toordinal()
-    ran = _overlapping(db, c, Booking.id != c.id, Booking.status.in_(RAN))
-    cancelled = _overlapping(db, c, Booking.status == "CANCELADA", Booking.cancelled_by == "CLIENTE", Booking.cancel_fee_cents > 0)
-    fleet = c.cancel_fleet_units or c.equipment.units
-    rented = [(b.start_date.toordinal(), (b.returned_date or b.end_date).toordinal(), b.units) for b in ran]
-    freed = [(x.start_date.toordinal(), x.end_date.toordinal(), x.units) for x in cancelled]
-    total = 0
-    for day in range(s, e + 1):  # até 365 dias e poucas locações: conta direto
-        on = sum(u for a, b, u in rented if a <= day <= b)
-        # Só locação que aconteceu ocupa vaga liberada: dois cancelamentos somados não "realugam" nada.
-        excess = min(on, max(0, on + sum(u for a, b, u in freed if a <= day <= b) - fleet))
-        for x in cancelled:
-            if excess <= 0:
+    if not candidates:
+        return
+    eq = new.equipment
+    s, e = new.start_date.toordinal(), new.end_date.toordinal()
+    spans = availability.occupying(db, eq.id, today_br(now), exclude_booking_id=new.id)
+    spans += [(c.start_date.toordinal(), c.end_date.toordinal(), c.units) for c in candidates]
+    free = engine.free_units(eq.units, [(s, e)], spans, s, e)  # a agenda do locador não entra
+    unit_days = {c.id: 0 for c in candidates}
+    for offset, free_today in enumerate(free):
+        taken, day = min(new.units, max(0, new.units - free_today)), s + offset
+        for c in candidates:
+            if taken <= 0:
                 break
-            if x.start_date.toordinal() <= day <= x.end_date.toordinal():
-                got = min(excess, x.units)
-                excess -= got
-                if x.id == c.id:
-                    total += got
-    return total
+            if c.start_date.toordinal() <= day <= c.end_date.toordinal():
+                got = min(taken, c.units)
+                unit_days[c.id] += got
+                taken -= got
+    for c in candidates:
+        if unit_days[c.id]:
+            db.add(RebookingCredit(cancelled_booking_id=c.id, new_booking_id=new.id, unit_days=unit_days[c.id], created_at=now))
+    db.commit()
+
+
+def _credits(db: Session, c: Booking) -> list:
+    return list(db.execute(
+        select(RebookingCredit, Booking).join(Booking, RebookingCredit.new_booking_id == Booking.id)
+        .where(RebookingCredit.cancelled_booking_id == c.id)
+    ).all())
+
+
+def _happened(b: Booking, now: datetime) -> bool | None:
+    """A locação nova aconteceu? None = ainda não dá para saber (paga, não retirada, período em curso).
+    Paga e nunca marcada como não comparecimento até o fim do período conta como acontecida."""
+    if b.status in RAN:
+        return True
+    if b.status == "PAGA":
+        return True if now >= start_of_day_utc(b.end_date + timedelta(days=1)) else None
+    return False
+
+
+def waiting(db: Session, c: Booking, now: datetime) -> bool:
+    """A conta espera alguma locação nova que tirou vaga deste cancelamento acontecer ou não."""
+    return any(_happened(b, now) is None for _, b in _credits(db, c))
+
+
+def rebooked_unit_days(db: Session, c: Booking, now: datetime) -> int:
+    return sum(cr.unit_days for cr, b in _credits(db, c) if _happened(b, now))
 
 
 def settle(db: Session, c: Booking, now: datetime) -> int:
     """Fim do período da locação cancelada: devolve ao cliente a parte realugada da retenção. Chamar dentro
     da transação que já tomou a liberação (cancel_fee_until zerado de forma atômica); não faz commit."""
-    unit_days = rebooked_unit_days(db, c)
+    unit_days = rebooked_unit_days(db, c, now)
     total = ((c.end_date - c.start_date).days + 1) * c.units
     amount = min(c.cancel_fee_cents * unit_days // total, c.cancel_fee_cents - c.cancel_fee_refunded_cents)
     if amount <= 0:

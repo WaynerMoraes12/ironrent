@@ -171,6 +171,7 @@ def pay(db: Session, b: Booking, user: User, method: str, card_number: str | Non
     ledger.record_rental_charge(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
     db.commit()
     _notify_paid(b)
+    cancellation.record_rebooking(db, b, now)
     return b
 
 
@@ -211,6 +212,7 @@ def on_booking_paid(db: Session, b: Booking, payment_id: str, now: datetime) -> 
         ledger.record_rental_charge(db, b, b.subtotal_cents, b.fee_cents, b.payout_cents, b.equipment.owner_id)
         db.commit()
         _notify_paid(b)
+        cancellation.record_rebooking(db, b, now)
         return
     # Sem vaga (ou cancelada): devolve tudo.
     result = get_provider().refund(payment_id, b.subtotal_cents)
@@ -592,7 +594,7 @@ def settle_contest_windows(db: Session, now: datetime) -> None:
     for b in held:
         # Período da locação cancelada acabou: devolve a parte realugada e o resto é do locador.
         # Atômico, acontece uma vez. Espera enquanto houver locação paga nas datas e ainda não retirada.
-        if cancellation.waiting(db, b):
+        if cancellation.waiting(db, b, now):
             continue
         result = db.execute(
             update(Booking).where(Booking.id == b.id, Booking.cancel_fee_until.is_not(None))

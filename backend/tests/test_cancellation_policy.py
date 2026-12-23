@@ -232,3 +232,31 @@ def test_failed_give_back_is_not_retried_and_the_team_is_told(client, db, clock,
     assert calls == [150_000]
     assert any("equipe@ironrent.dev" in str(m) for m in outbox)
     assert ledger_sum(db, b["id"]) == 0
+
+
+def test_same_slot_cancelled_twice_beside_an_old_rental_gives_nothing_back(client, db, clock, owner, admin, customer, make_user):
+    """Achado da revisão de segurança: frota de 2, uma unidade alugada desde antes, e a outra cancelada
+    duas vezes seguidas. Ninguém usou a vaga liberada, então ninguém recebe de volta."""
+    two = approved_equipment(client, owner, admin, units=2, declared_value_cents=20_000_000, daily_rate_cents=RATE)
+    old = paid_booking(client, make_user("Obra antiga"), two["id"], start="2027-03-05", end="2027-03-07")
+    a = paid_booking(client, customer, two["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, a["id"])
+    friend = make_user("Parceiro")
+    b = paid_booking(client, friend, two["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, friend, b["id"])
+    ran(client, clock, owner, old)
+    clock.set("2027-03-08T12:00:00")
+    assert client.get(f"/bookings/{a['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
+    assert client.get(f"/bookings/{b['id']}", headers=auth(friend)).json()["cancel_fee_refunded_cents"] == 0
+
+
+def test_wait_for_pickup_ends_with_the_new_rental_period(client, db, clock, owner, customer, make_user, eq):
+    """Achado da revisão: se o locador nunca registra a retirada, a conta não espera para sempre. Passado o
+    período da locação nova sem não comparecimento, ela conta como acontecida (foi paga)."""
+    b = paid_booking(client, customer, eq["id"], start="2027-03-05", end="2027-03-07")
+    cancel(client, customer, b["id"])
+    paid_booking(client, make_user("Outra"), eq["id"], start="2027-03-07", end="2027-03-09")
+    clock.set("2027-03-09T20:00:00")
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 0
+    clock.set("2027-03-10T12:00:00")
+    assert client.get(f"/bookings/{b['id']}", headers=auth(customer)).json()["cancel_fee_refunded_cents"] == 50_000
